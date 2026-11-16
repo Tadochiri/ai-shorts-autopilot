@@ -1,0 +1,10 @@
+.env
+.venv/
+client_secrets.json
+token.pickle
+*.mp4
+*.mp3
+*.srt
+concat.txt
+audio_concat.txt
+__pycache__/

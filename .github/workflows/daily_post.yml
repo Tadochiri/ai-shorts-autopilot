@@ -1,0 +1,49 @@
+name Daily AI Shorts Auto-Poster
+
+on
+  schedule
+    - cron '0 11   ' # Jalan otomatis setiap jam 18.00 WIB
+  workflow_dispatch     # Tombol tes jalan manual di GitHub
+
+permissions
+  contents write
+
+jobs
+  generate-and-post
+    runs-on ubuntu-latest
+    steps
+      - name Checkout repository
+        uses actionscheckout@v4
+
+      - name Set up Python
+        uses actionssetup-python@v5
+        with
+          python-version '3.11'
+
+      - name Install FFmpeg & Dependencies
+        run 
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt
+
+      - name Restore YouTube Token
+        env
+          YT_TOKEN_B64 ${{ secrets.YT_TOKEN_B64 }}
+        run 
+          echo $YT_TOKEN_B64  base64 --decode  token.pickle
+
+      - name Run Full AI Content Pipeline
+        env
+          GEMINI_API_KEY ${{ secrets.GEMINI_API_KEY }}
+          PIXABAY_API_KEY ${{ secrets.PIXABAY_API_KEY }}
+        run 
+          python scraper_brain.py
+          python video_maker.py
+          python youtube_uploader.py
+
+      - name Save History to Prevent Duplicates
+        run 
+          git config user.name github-actions[bot]
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add history.txt script.json
+          git commit -m Auto-post AI Shorts & update history  exit 0
+          git push
