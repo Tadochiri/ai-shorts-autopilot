@@ -34,7 +34,7 @@ def upload_video(file_path, title, description):
         "snippet": {
             "title": clean_title,
             "description": description,
-            "tags": ["AI", "Artificial Intelligence", "AITools", "Tech", "Shorts"],
+            "tags": ["AI", "Teknologi", "ChinaTech", "AITools", "Shorts"],
             "categoryId": "28"
         },
         "status": {
@@ -51,5 +51,6 @@ def upload_video(file_path, title, description):
 if __name__ == "__main__":
     with open("script.json", "r", encoding="utf-8") as f:
         data = json.load(f)
-    desc = f"{data['caption']}\n\nCoba AI-nya di sini: {data['source_url']}"
-    upload_video("final_output.mp4", data["hook"], desc)
+    title = data.get("series_title", data["hook"])
+    desc = f"{data['caption']}\n\nSumber & Link: {data['source_url']}"
+    upload_video("final_output.mp4", title, desc)
