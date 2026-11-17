@@ -20,12 +20,6 @@ RSS_FEEDS = {
     ],
 }
 
-MODEL_CANDIDATES = [
-    "gemini-3.8-flash",
-    "gemini-3.8-flash-lite",
-    "gemini-3.0-flash",
-]
-
 def load_history():
     if not os.path.exists("history.txt"):
         return set()
@@ -80,6 +74,22 @@ def fetch_latest_article(topic, history):
             continue
     return None
 
+def get_available_flash_models(client):
+    candidates = ["gemini-3.8-flash"]
+    try:
+        for m in client.models.list():
+            name = getattr(m, "name", "")
+            if name.startswith("models/"):
+                name = name.replace("models/", "", 1)
+            actions = getattr(m, "supported_actions", []) or []
+            if "generateContent" in actions and "gemini" in name and ("flash" in name or "pro" in name):
+                if "embedding" not in name and "image" not in name and "tts" not in name and "robotics" not in name:
+                    if name not in candidates:
+                        candidates.append(name)
+    except Exception as e:
+        print(f"Gagal mengambil daftar model otomatis: {e}")
+    return candidates[:6]
+
 def generate_script(article, topic, episode_num):
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -87,6 +97,8 @@ def generate_script(article, topic, episode_num):
 
     client = genai.Client(api_key=api_key)
     prefix = f"[Tech China #{episode_num:02d}]" if topic == "tech" else f"[AI Gratis #{episode_num:02d}]"
+    models_to_try = get_available_flash_models(client)
+    print(f"Daftar model yang akan dicoba: {models_to_try}")
 
     prompt = f"""
 Buat naskah video pendek (YouTube Shorts / Reels / TikTok) berbahasa Indonesia yang padat, menarik, dan informatif berdasarkan berita berikut:
@@ -106,8 +118,9 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
 }}
 """
     last_error = None
-    for model_name in MODEL_CANDIDATES:
-        for attempt in range(2):
+    retry_delays = [5, 15, 30]
+    for model_name in models_to_try:
+        for attempt, delay in enumerate(retry_delays):
             try:
                 response = client.models.generate_content(
                     model=model_name,
@@ -120,8 +133,11 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 return data
             except Exception as e:
                 last_error = e
-                print(f"Model {model_name} percobaan {attempt + 1} gagal: {e}")
-                time.sleep(5)
+                err_str = str(e)
+                print(f"Model {model_name} percobaan {attempt + 1} gagal: {err_str[:160]}")
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    break
+                time.sleep(delay)
 
     raise RuntimeError(f"Semua model Gemini gagal merespons. Error terakhir: {last_error}")
 
