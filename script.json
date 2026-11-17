@@ -1,20 +1,30 @@
 {
-  "series_title": "[Tech China #04] AI Ciptakan Obat Baru, Masa Depan Medis!",
-  "hook": "Ternyata, AI sekarang bisa jadi ilmuwan untuk bikin obat baru yang lebih cepat!",
-  "full_script": "Ternyata, AI sekarang bisa jadi ilmuwan untuk bikin obat baru yang lebih cepat! Startup asal Shanghai, CataX AI, baru saja dapat pendanaan 40 juta Yuan. Fokus utamanya? Pakai AI Agent buat mempercepat riset obat di tahap praklinis dan klinis awal. Bukan sekadar alat biasa, mereka pakai model operasional canggih buat nge-track kandidat obat sampai ke tahap uji bukti konsep. Investasi ini datang dari Qiming Venture Partners yang yakin kalau AI bisa memangkas waktu riset yang biasanya makan waktu bertahun-tahun. Kalau ini berhasil, biaya pengobatan bisa jadi jauh lebih murah dan akses kesehatan makin merata. Bayangin, riset yang dulu butuh waktu lama sekarang bisa diakselerasi sama kecerdasan buatan. Menurut kalian, apakah AI bakal gantiin tugas ilmuwan medis sepenuhnya? Komen di bawah!",
-  "caption": "Terobosan baru! AI kini mulai masuk ke tahap uji coba klinis untuk mempercepat penemuan obat. #CataXAI #ArtificialIntelligence #TechNews #HealthTech #InovasiMedis",
+  "series_title": "[Tech China #05] Robot Bisa Mikir? Huawei Buka Rahasia AI",
+  "hook": "Ternyata, robot sebentar lagi bakal punya otak layaknya manusia gara-gara gebrakan baru Huawei.",
+  "full_script": "Ternyata, robot sebentar lagi bakal punya otak layaknya manusia gara-gara gebrakan baru Huawei. Huawei Cloud baru saja mengumumkan bakal membuka akses open-source untuk CloudRobo-WM1.2. Ini adalah model dunia atau world model berbasis chip Ascend yang memungkinkan robot memprediksi perubahan lingkungan sekitar mereka secara real-time. Jadi, robot nggak cuma bergerak berdasarkan kode, tapi bisa paham konsekuensi tindakannya. Teknologi ini bakal diungkap detail teknisnya tanggal 16 November nanti. Kalau robot sudah bisa berpikir dan memprediksi masa depan seperti ini, menurut kalian pekerjaan manusia mana yang paling terancam dalam lima tahun ke depan? Coba tulis pendapat kalian di kolom komentar ya!",
+  "caption": "Huawei Cloud resmi membuka akses open-source untuk model AI robot terbaru mereka yang mampu memprediksi kondisi lingkungan. Inovasi chip Ascend ini jadi standar baru pengembangan robotika masa depan. Kira-kira robot ini bakal bantu atau justru gantiin peran kita ya? #HuaweiCloud #Robotika #ArtificialIntelligence #TechNewsIndonesia #InovasiAI",
+  "seo_tags": [
+    "Huawei Cloud",
+    "World Model AI",
+    "Robotika",
+    "Artificial Intelligence",
+    "Chip Ascend",
+    "Open Source AI",
+    "Teknologi Robot",
+    "Berita Teknologi"
+  ],
   "video_keywords": [
-    "artificial intelligence",
-    "biotech laboratory",
-    "futuristic technology"
+    "humanoid robot",
+    "future technology",
+    "artificial intelligence animation"
   ],
-  "shopee_keyword": "laptop gaming, mic clip on wireless, ring light meja",
-  "source_url": "https://technode.com/2026/11/16/catax-ai-raises-rmb-40-million-to-bring-ai-agents-into-clinical-drug-development/",
-  "script": "Ternyata, AI sekarang bisa jadi ilmuwan untuk bikin obat baru yang lebih cepat! Startup asal Shanghai, CataX AI, baru saja dapat pendanaan 40 juta Yuan. Fokus utamanya? Pakai AI Agent buat mempercepat riset obat di tahap praklinis dan klinis awal. Bukan sekadar alat biasa, mereka pakai model operasional canggih buat nge-track kandidat obat sampai ke tahap uji bukti konsep. Investasi ini datang dari Qiming Venture Partners yang yakin kalau AI bisa memangkas waktu riset yang biasanya makan waktu bertahun-tahun. Kalau ini berhasil, biaya pengobatan bisa jadi jauh lebih murah dan akses kesehatan makin merata. Bayangin, riset yang dulu butuh waktu lama sekarang bisa diakselerasi sama kecerdasan buatan. Menurut kalian, apakah AI bakal gantiin tugas ilmuwan medis sepenuhnya? Komen di bawah!",
+  "shopee_keyword": "mini pc, powerbank fast charging",
+  "source_url": "https://technode.com/2026/11/16/huawei-cloud-plans-to-open-source-its-ascend-based-world-model-for-robots/",
+  "script": "Ternyata, robot sebentar lagi bakal punya otak layaknya manusia gara-gara gebrakan baru Huawei. Huawei Cloud baru saja mengumumkan bakal membuka akses open-source untuk CloudRobo-WM1.2. Ini adalah model dunia atau world model berbasis chip Ascend yang memungkinkan robot memprediksi perubahan lingkungan sekitar mereka secara real-time. Jadi, robot nggak cuma bergerak berdasarkan kode, tapi bisa paham konsekuensi tindakannya. Teknologi ini bakal diungkap detail teknisnya tanggal 16 November nanti. Kalau robot sudah bisa berpikir dan memprediksi masa depan seperti ini, menurut kalian pekerjaan manusia mana yang paling terancam dalam lima tahun ke depan? Coba tulis pendapat kalian di kolom komentar ya!",
   "image_keywords": [
-    "artificial intelligence",
-    "biotech laboratory",
-    "futuristic technology"
+    "humanoid robot",
+    "future technology",
+    "artificial intelligence animation"
   ],
-  "image_url": "https://i0.wp.com/technode.com/wp-content/uploads/2026/11/catax-cover.png?fit=1024%2C436&amp;ssl=1"
+  "image_url": "https://i0.wp.com/technode.com/wp-content/uploads/2026/11/huawei-financing-cover-1.png?fit=1024%2C436&amp;ssl=1"
 }
