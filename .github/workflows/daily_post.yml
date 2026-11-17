@@ -61,6 +61,13 @@ jobs:
           python video_maker.py
           python youtube_uploader.py
 
+      - name: Upload Clean Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shorts-${{ steps.set_topic.outputs.TOPIC }}-${{ github.run_number }}
+          path: final_output.mp4
+          retention-days: 7
+
       - name: Save History to Prevent Duplicates
         run: |
           git config user.name "github-actions[bot]"

@@ -1,169 +1,112 @@
+import json
 import os
 import re
 import sys
-import json
-import feedparser
-import requests
+import urllib.request
+import xml.etree.ElementTree as ET
 from google import genai
 from google.genai import types
-from dotenv import load_dotenv
 
-load_dotenv()
-api_key = os.getenv("GEMINI_API_KEY")
-if not api_key:
-    raise ValueError("GEMINI_API_KEY tidak ditemukan di file .env")
-
-client = genai.Client(api_key=api_key)
-
-SOURCES = {
-    "ai": [
-        "https://www.producthunt.com/feed?category=artificial-intelligence",
-        "https://www.futuretools.io/rss"
-    ],
+RSS_FEEDS = {
     "tech": [
-        "https://36kr.com/feed",
-        "https://pandaily.com/feed/",
         "https://technode.com/feed/",
-        "https://www.scmp.com/rss/320663/feed"
-    ]
+        "https://www.scmp.com/rss/320663/feed",
+        "https://www.gizmochina.com/feed/",
+    ],
+    "ai": [
+        "https://techcrunch.com/category/artificial-intelligence/feed/",
+        "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+    ],
 }
-HISTORY_FILE = "history.txt"
-COUNTER_FILE = "counter.json"
 
 def load_history():
-    if not os.path.exists(HISTORY_FILE):
+    if not os.path.exists("history.txt"):
         return set()
-    with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-        return set(line.strip() for line in f if line.strip())
+    with open("history.txt", "r", encoding="utf-8") as f:
+        return {line.strip() for line in f if line.strip()}
 
-def save_history(item_id):
-    with open(HISTORY_FILE, "a", encoding="utf-8") as f:
-        f.write(f"{item_id}\n")
+def save_history(url):
+    with open("history.txt", "a", encoding="utf-8") as f:
+        f.write(url + "\n")
 
 def get_next_episode(topic):
+    counter_file = "counter.json"
     counts = {"tech": 0, "ai": 0}
-    if os.path.exists(COUNTER_FILE):
-        with open(COUNTER_FILE, "r", encoding="utf-8") as f:
-            counts.update(json.load(f))
+    if os.path.exists(counter_file):
+        try:
+            with open(counter_file, "r", encoding="utf-8") as f:
+                counts = json.load(f)
+        except Exception:
+            pass
     counts[topic] = counts.get(topic, 0) + 1
-    with open(COUNTER_FILE, "w", encoding="utf-8") as f:
+    with open(counter_file, "w", encoding="utf-8") as f:
         json.dump(counts, f, indent=2)
     return counts[topic]
 
-def is_url_working(url):
-    try:
-        res = requests.head(url, allow_redirects=True, timeout=6, headers={"User-Agent": "Mozilla/5.0"})
-        return res.status_code < 400
-    except Exception:
-        return False
-
-def extract_image_url(entry):
-    if "media_content" in entry and entry.media_content:
-        url = entry.media_content[0].get("url", "")
-        if url.startswith("http"):
-            return url
-    if "enclosures" in entry and entry.enclosures:
-        for enc in entry.enclosures:
-            if enc.get("type", "").startswith("image/") and enc.get("href", "").startswith("http"):
-                return enc["href"]
-    raw_html = entry.get("summary", "") + " " + str(entry.get("content", ""))
-    match = re.search(r'<img[^>]+src=["\'](https?://[^"\']+)["\']', raw_html)
-    return match.group(1) if match else ""
-
-def fetch_latest_valid_item(topic="ai"):
-    history = load_history()
-    urls = SOURCES.get(topic, SOURCES["ai"])
-    for rss in urls:
-        feed = feedparser.parse(rss)
-        for entry in feed.entries[:15]:
-            link = entry.get("link", "")
-            title = entry.get("title", "")
-            summary = entry.get("summary", "")[:600]
-            if link and link not in history and is_url_working(link):
-                return {
-                    "title": title,
-                    "link": link,
-                    "summary": summary,
-                    "image_url": extract_image_url(entry),
-                    "topic": topic
-                }
+def fetch_latest_article(topic, history):
+    feeds = RSS_FEEDS.get(topic, RSS_FEEDS["tech"])
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for feed_url in feeds:
+        try:
+            req = urllib.request.Request(feed_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                xml_data = resp.read()
+            root = ET.fromstring(xml_data)
+            for item in root.findall(".//item"):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                desc = (item.findtext("description") or "").strip()
+                desc = re.sub(r"<[^>]+>", " ", desc)
+                if link and link not in history and title:
+                    return {"title": title, "link": link, "summary": desc[:1500]}
+        except Exception:
+            continue
     return None
 
-def generate_script(item_data):
-    if item_data["topic"] == "tech":
-        focus_instruction = """
-        1. Fokus pada teknologi baru, gadget unik, aplikasi viral, EV/robotika, atau inovasi digital yang sedang ramai/trending di Tiongkok (China) dan berpotensi masuk atau ditiru di Indonesia.
-        2. Jelaskan 1 keunggulan utama teknologi tersebut dan dampak atau manfaat praktisnya bagi pengguna sehari-hari.
-        """
-    else:
-        focus_instruction = """
-        1. Fokus pada AI gratis/freemium baru atau fitur tersembunyi (seperti update Adobe/Microsoft/Google/startup baru) yang BENAR-BENAR BISA DIPAKAI sehari-hari.
-        2. Jelaskan 1 contoh konkret cara pakainya untuk produktivitas atau menghasilkan uang (freelance, konten, desain, efisiensi kerja).
-        """
+def generate_script(article, topic, episode_num):
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY tidak ditemukan di environment variables.")
+
+    client = genai.Client(api_key=api_key)
+    prefix = f"[Tech China #{episode_num:02d}]" if topic == "tech" else f"[AI Gratis #{episode_num:02d}]"
 
     prompt = f"""
-    Kamu adalah kreator konten teknologi & AI viral. Buat naskah video vertikal (Shorts) berdurasi 35-45 detik (sekitar 95-115 kata) dalam Bahasa Indonesia yang kasual, padat, dan tanpa basa-basi.
+Buat naskah video pendek (YouTube Shorts / Reels / TikTok) berbahasa Indonesia yang padat, menarik, dan informatif berdasarkan berita berikut:
+Judul: {article['title']}
+Ringkasan: {article['summary']}
+URL: {article['link']}
 
-    Data Terverifikasi:
-    Judul: {item_data['title']}
-    Deskripsi: {item_data['summary']}
-    Link: {item_data['link']}
-
-    Aturan Wajib:
-    {focus_instruction}
-    3. Struktur:
-       - Hook (3 detik pertama): Bikin penasaran tanpa clickbait bohong.
-       - Isi: Nama teknologi/AI, fungsi utamanya, dan alasan kenapa ini menarik/berguna.
-       - Looping Ending: Kalimat penutup tuntas yang diakhiri tanda titik dan menyambung ke kalimat pembuka.
-    4. Pastikan seluruh kalimat selesai dengan utuh dan tidak terpotong.
-    5. Keluarkan HANYA format JSON valid dengan kunci:
-       - "hook": teks pembuka singkat untuk judul YouTube (maksimal 65 karakter)
-       - "full_script": seluruh naskah voiceover lengkap dari awal sampai akhir tanpa emoji
-       - "video_keywords": list berisi 4 kata kunci bahasa Inggris (1-2 kata umum per keyword, seperti "china technology", "futuristic robot", "smartphone app", "artificial intelligence") untuk mencari video latar di Pixabay
-       - "caption": caption singkat untuk deskripsi + hashtag relevan
-    """
-    for model_name in ["gemini-3.5-flash-lite", "gemini-3.8-flash"]:
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    max_output_tokens=1500
-                )
-            )
-            data = json.loads(response.text)
-            script_text = data.get("full_script", "").strip()
-            if script_text and script_text[-1] not in ".!?":
-                data["full_script"] = script_text + "."
-            return data
-        except Exception as e:
-            if "429" in str(e) or "404" in str(e):
-                continue
-            raise e
-    raise RuntimeError("Semua kuota model Gemini sedang penuh atau nama model tidak tersedia.")
+Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
+{{
+  "series_title": "{prefix} Judul Clickbait Singkat Maksimal 55 Karakter",
+  "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
+  "script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata), bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
+  "caption": "Caption singkat 2 kalimat + 5 hashtag relevan",
+  "image_keywords": ["kata kunci visual 1", "kata kunci visual 2", "kata kunci visual 3"],
+  "shopee_keyword": "2-3 kata kunci barang fisik terkait di Shopee (misal: mini proyektor 4k, smart ring, powerbank), atau kosongkan jika berita murni software",
+  "source_url": "{article['link']}"
+}}
+"""
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    data = json.loads(response.text)
+    data["source_url"] = article["link"]
+    return data
 
 if __name__ == "__main__":
-    selected_topic = "ai"
-    if len(sys.argv) > 1 and sys.argv[1] in ("tech", "ai"):
-        selected_topic = sys.argv[1]
+    topic = sys.argv[1] if len(sys.argv) > 1 else "tech"
+    history = load_history()
+    article = fetch_latest_article(topic, history)
+    if not article:
+        raise RuntimeError(f"Tidak ada artikel baru ditemukan untuk topik: {topic}")
 
-    item = fetch_latest_valid_item(selected_topic)
-    if not item:
-        print(f"Tidak ada konten baru yang valid untuk topik: {selected_topic}")
-        exit()
-
-    ep_num = get_next_episode(selected_topic)
-    series_tag = f"[Tech China #{ep_num:02d}]" if selected_topic == "tech" else f"[AI Gratis #{ep_num:02d}]"
-
-    script_data = generate_script(item)
-    script_data["series_title"] = f"{series_tag} {script_data['hook']}"
-    script_data["source_url"] = item["link"]
-    script_data["image_url"] = item["image_url"]
-    script_data["topic"] = selected_topic
-
+    ep = get_next_episode(topic)
+    script_data = generate_script(article, topic, ep)
     with open("script.json", "w", encoding="utf-8") as f:
         json.dump(script_data, f, ensure_ascii=False, indent=2)
-
-    save_history(item["link"])
+    save_history(article["link"])
     print(f"Berhasil membuat naskah: {script_data['series_title']}")
