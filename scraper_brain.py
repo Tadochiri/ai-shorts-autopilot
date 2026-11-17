@@ -110,7 +110,7 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
 {{
   "series_title": "{prefix} Judul Clickbait Singkat Maksimal 55 Karakter",
   "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
-  "script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata), bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
+  "full_script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata) diawali hook, bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
   "caption": "Caption singkat 2 kalimat + 5 hashtag relevan",
   "image_keywords": ["kata kunci visual 1", "kata kunci visual 2", "kata kunci visual 3"],
   "shopee_keyword": "2-3 kata kunci barang fisik terkait di Shopee (misal: mini proyektor 4k, smart ring, powerbank), atau kosongkan jika berita murni software",
@@ -128,6 +128,9 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                     config=types.GenerateContentConfig(response_mime_type="application/json"),
                 )
                 data = json.loads(response.text)
+                script_text = data.get("full_script") or data.get("script") or ""
+                data["full_script"] = script_text
+                data["script"] = script_text
                 data["source_url"] = article["link"]
                 print(f"Sukses menggunakan model: {model_name}")
                 return data
