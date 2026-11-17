@@ -133,7 +133,7 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
   "full_script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata) diawali hook, bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
   "caption": "Caption singkat 2 kalimat + 5 hashtag relevan",
   "video_keywords": ["english stock video keyword 1", "english stock video keyword 2", "english stock video keyword 3"],
-  "shopee_keyword": "2-3 kata kunci barang fisik terkait di Shopee (misal: mini proyektor 4k, smart ring, powerbank), atau kosongkan jika berita murni software",
+  "shopee_keyword": "WAJIB ISI 2-3 kata kunci produk fisik yang dijual di Shopee yang paling relevan dengan konten ini (jika berita gadget isi nama gadgetnya, jika berita AI/software isi aksesoris kerja/HP seperti: mini pc, mic clip on wireless, holder hp meja, powerbank fast charging). Dilarang kosong.",
   "source_url": "{article['link']}"
 }}
 """
@@ -150,13 +150,15 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 data = json.loads(response.text)
                 script_text = data.get("full_script") or data.get("script") or ""
                 keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence technology", "futuristic gadget", "data center server"]
+                shopee_kw = (data.get("shopee_keyword") or "").strip() or "gadget unik viral"
                 data["full_script"] = script_text
                 data["script"] = script_text
                 data["video_keywords"] = keywords
                 data["image_keywords"] = keywords
+                data["shopee_keyword"] = shopee_kw
                 data["image_url"] = article.get("image_url", "")
                 data["source_url"] = article["link"]
-                print(f"Sukses menggunakan model: {model_name}")
+                print(f"Sukses menggunakan model: {model_name} | Shopee keyword: {shopee_kw}")
                 return data
             except Exception as e:
                 last_error = e

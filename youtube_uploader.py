@@ -9,6 +9,7 @@ from googleapiclient.http import MediaFileUpload
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 SHOPEE_AFFILIATE_ID = "11306282099"
+FALLBACK_SHOPEE_LINK = "https://s.shopee.co.id/7KybqAzX0C"
 
 def get_authenticated_service():
     creds = None
@@ -61,9 +62,8 @@ if __name__ == "__main__":
         data = json.load(f)
 
     title = data.get("series_title", data.get("hook", "Tech & AI Update"))
-    keyword = data.get("shopee_keyword", "").strip()
+    keyword = (data.get("shopee_keyword") or "").strip()
 
-    affiliate_block = ""
     if keyword:
         encoded_kw = urllib.parse.quote(keyword)
         target_url = urllib.parse.quote(f"https://shopee.co.id/search?keyword={encoded_kw}", safe="")
@@ -71,7 +71,9 @@ if __name__ == "__main__":
             f"https://s.shopee.co.id/an_redir?origin_link={target_url}"
             f"&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=ytshorts"
         )
-        affiliate_block = f"\n\nCek & Beli Gadget Terkait di Shopee:\n{aff_link}"
+        affiliate_block = f"\n\nRekomendasi Gadget ({keyword}) di Shopee:\n{aff_link}"
+    else:
+        affiliate_block = f"\n\nPromo Gadget & Elektronik di Shopee:\n{FALLBACK_SHOPEE_LINK}"
 
     desc = f"{data.get('caption', '')}{affiliate_block}\n\nSumber Berita: {data.get('source_url', '')}"
     upload_video("final_output.mp4", title, desc)
