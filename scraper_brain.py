@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from google import genai
@@ -19,6 +20,12 @@ RSS_FEEDS = {
     ],
 }
 
+MODEL_CANDIDATES = [
+    "gemini-3.8-flash",
+    "gemini-3.8-flash-lite",
+    "gemini-3.0-flash",
+]
+
 def load_history():
     if not os.path.exists("history.txt"):
         return set()
@@ -29,7 +36,7 @@ def save_history(url):
     with open("history.txt", "a", encoding="utf-8") as f:
         f.write(url + "\n")
 
-def get_next_episode(topic):
+def peek_next_episode(topic):
     counter_file = "counter.json"
     counts = {"tech": 0, "ai": 0}
     if os.path.exists(counter_file):
@@ -38,10 +45,20 @@ def get_next_episode(topic):
                 counts = json.load(f)
         except Exception:
             pass
-    counts[topic] = counts.get(topic, 0) + 1
+    return counts.get(topic, 0) + 1
+
+def commit_episode(topic, episode_num):
+    counter_file = "counter.json"
+    counts = {"tech": 0, "ai": 0}
+    if os.path.exists(counter_file):
+        try:
+            with open(counter_file, "r", encoding="utf-8") as f:
+                counts = json.load(f)
+        except Exception:
+            pass
+    counts[topic] = episode_num
     with open(counter_file, "w", encoding="utf-8") as f:
         json.dump(counts, f, indent=2)
-    return counts[topic]
 
 def fetch_latest_article(topic, history):
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["tech"])
@@ -88,14 +105,25 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
   "source_url": "{article['link']}"
 }}
 """
-    response = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
-    data = json.loads(response.text)
-    data["source_url"] = article["link"]
-    return data
+    last_error = None
+    for model_name in MODEL_CANDIDATES:
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                )
+                data = json.loads(response.text)
+                data["source_url"] = article["link"]
+                print(f"Sukses menggunakan model: {model_name}")
+                return data
+            except Exception as e:
+                last_error = e
+                print(f"Model {model_name} percobaan {attempt + 1} gagal: {e}")
+                time.sleep(5)
+
+    raise RuntimeError(f"Semua model Gemini gagal merespons. Error terakhir: {last_error}")
 
 if __name__ == "__main__":
     topic = sys.argv[1] if len(sys.argv) > 1 else "tech"
@@ -104,9 +132,10 @@ if __name__ == "__main__":
     if not article:
         raise RuntimeError(f"Tidak ada artikel baru ditemukan untuk topik: {topic}")
 
-    ep = get_next_episode(topic)
+    ep = peek_next_episode(topic)
     script_data = generate_script(article, topic, ep)
     with open("script.json", "w", encoding="utf-8") as f:
         json.dump(script_data, f, ensure_ascii=False, indent=2)
+    commit_episode(topic, ep)
     save_history(article["link"])
     print(f"Berhasil membuat naskah: {script_data['series_title']}")
