@@ -121,19 +121,35 @@ def generate_script(article, topic, episode_num):
     print(f"Daftar model yang akan dicoba: {models_to_try}")
 
     prompt = f"""
-Buat naskah video pendek (YouTube Shorts / Reels / TikTok) berbahasa Indonesia yang padat, menarik, dan informatif berdasarkan berita berikut:
+Kamu adalah YouTube Growth & SEO Strategist spesialis konten teknologi dan AI viral (YouTube Shorts, Reels, TikTok).
+Tugasmu mengubah berita berikut menjadi naskah video pendek berdaya retensi tinggi dengan optimasi CTR & SEO YouTube maksimal.
+
+Data Berita:
 Judul: {article['title']}
 Ringkasan: {article['summary']}
 URL: {article['link']}
 
+Aturan Optimasi Wajib:
+1. JUDUL (series_title): Gunakan formula Curiosity Gap + angka/kontras kuat, maksimal 55 karakter setelah prefix "{prefix} ". Hindari clickbait kosong; tonjolkan manfaat atau dampak langsung ke penonton Indonesia.
+2. HOOK & RETENTION LOOP (full_script):
+   - Kalimat pertama (0-3 detik) wajib langsung memancing rasa penasaran atau menyebut masalah/fakta mengejutkan tanpa basa-basi ("Halo guys", "Selamat datang", dll).
+   - Isi narasi padat 45-55 detik (105-125 kata), kalimat pendek-pendek ritmis, mudah dibaca voiceover Indonesia.
+   - Kalimat terakhir dibuat sebagai *seamless loop* atau pertanyaan pemicu komentar singkat agar penonton mengulang video atau berkomentar.
+3. SEO DESCRIPTION (caption):
+   - Kalimat 1-2 mengandung kata kunci pencarian utama secara alami (natural keyword placement).
+   - Tambahkan ajakan diskusi 1 baris singkat + 5 hashtag pencarian spesifik (bukan hashtag umum).
+4. SEO TAGS (seo_tags): 8-10 kata kunci pencarian YouTube Bahasa Indonesia & Inggris yang relevan dengan topik berita.
+5. MONETISASI (shopee_keyword): WAJIB isi 2-3 kata kunci produk fisik nyata di Shopee yang paling relevan dengan konten ini (jika berita gadget isi nama gadgetnya; jika berita AI/software isi perangkat pendukung kerja/HP seperti: mini pc, mic clip on wireless, holder hp meja, powerbank fast charging, lampu monitor). Dilarang kosong.
+
 Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
 {{
-  "series_title": "{prefix} Judul Clickbait Singkat Maksimal 55 Karakter",
+  "series_title": "{prefix} Judul CTR Tinggi Maksimal 55 Karakter",
   "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
-  "full_script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata) diawali hook, bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
-  "caption": "Caption singkat 2 kalimat + 5 hashtag relevan",
+  "full_script": "Narasi lengkap 45-55 detik diawali hook, bahasa santai, ritmis, diakhiri pemicu komentar/loop.",
+  "caption": "Deskripsi SEO 2 kalimat kaya kata kunci + pertanyaan pemicu komentar + 5 hashtag relevan",
+  "seo_tags": ["tag seo 1", "tag seo 2", "tag seo 3", "tag seo 4", "tag seo 5", "tag seo 6", "tag seo 7", "tag seo 8"],
   "video_keywords": ["english stock video keyword 1", "english stock video keyword 2", "english stock video keyword 3"],
-  "shopee_keyword": "WAJIB ISI 2-3 kata kunci produk fisik yang dijual di Shopee yang paling relevan dengan konten ini (jika berita gadget isi nama gadgetnya, jika berita AI/software isi aksesoris kerja/HP seperti: mini pc, mic clip on wireless, holder hp meja, powerbank fast charging). Dilarang kosong.",
+  "shopee_keyword": "2-3 kata kunci produk fisik Shopee",
   "source_url": "{article['link']}"
 }}
 """
@@ -151,11 +167,14 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 script_text = data.get("full_script") or data.get("script") or ""
                 keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence technology", "futuristic gadget", "data center server"]
                 shopee_kw = (data.get("shopee_keyword") or "").strip() or "gadget unik viral"
+                seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "gadget", "china tech"]
+
                 data["full_script"] = script_text
                 data["script"] = script_text
                 data["video_keywords"] = keywords
                 data["image_keywords"] = keywords
                 data["shopee_keyword"] = shopee_kw
+                data["seo_tags"] = seo_tags
                 data["image_url"] = article.get("image_url", "")
                 data["source_url"] = article["link"]
                 print(f"Sukses menggunakan model: {model_name} | Shopee keyword: {shopee_kw}")

@@ -30,16 +30,23 @@ def get_authenticated_service():
 
     return build("youtube", "v3", credentials=creds)
 
-def upload_video(file_path, title, description, category_id="28", privacy_status="public"):
+def upload_video(file_path, title, description, tags=None, category_id="28", privacy_status="public"):
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File video tidak ditemukan: {file_path}")
+
+    default_tags = ["teknologi", "ai", "shorts", "gadget", "china tech", "berita teknologi"]
+    final_tags = []
+    for t in (tags or []) + default_tags:
+        clean_t = str(t).strip()
+        if clean_t and clean_t.lower() not in [x.lower() for x in final_tags]:
+            final_tags.append(clean_t)
 
     youtube = get_authenticated_service()
     body = {
         "snippet": {
             "title": title[:100],
             "description": description[:5000],
-            "tags": ["teknologi", "ai", "shorts", "gadget", "china tech"],
+            "tags": final_tags[:15],
             "categoryId": category_id,
         },
         "status": {
@@ -63,6 +70,7 @@ if __name__ == "__main__":
 
     title = data.get("series_title", data.get("hook", "Tech & AI Update"))
     keyword = (data.get("shopee_keyword") or "").strip()
+    seo_tags = data.get("seo_tags", [])
 
     if keyword:
         encoded_kw = urllib.parse.quote(keyword)
@@ -76,4 +84,4 @@ if __name__ == "__main__":
         affiliate_block = f"\n\nPromo Gadget & Elektronik di Shopee:\n{FALLBACK_SHOPEE_LINK}"
 
     desc = f"{data.get('caption', '')}{affiliate_block}\n\nSumber Berita: {data.get('source_url', '')}"
-    upload_video("final_output.mp4", title, desc)
+    upload_video("final_output.mp4", title, desc, tags=seo_tags)
