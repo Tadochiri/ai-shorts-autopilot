@@ -54,6 +54,18 @@ def commit_episode(topic, episode_num):
     with open(counter_file, "w", encoding="utf-8") as f:
         json.dump(counts, f, indent=2)
 
+def extract_image_from_item(item, raw_desc):
+    for elem in item.iter():
+        tag = elem.tag.split("}")[-1].lower()
+        if tag in ("content", "thumbnail", "enclosure"):
+            url = elem.attrib.get("url", "")
+            if url and any(ext in url.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
+                return url
+    match = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', raw_desc, re.IGNORECASE)
+    if match:
+        return match.group(1)
+    return ""
+
 def fetch_latest_article(topic, history):
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["tech"])
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -66,21 +78,29 @@ def fetch_latest_article(topic, history):
             for item in root.findall(".//item"):
                 title = (item.findtext("title") or "").strip()
                 link = (item.findtext("link") or "").strip()
-                desc = (item.findtext("description") or "").strip()
-                desc = re.sub(r"<[^>]+>", " ", desc)
+                raw_desc = (item.findtext("description") or "").strip()
+                image_url = extract_image_from_item(item, raw_desc)
+                desc = re.sub(r"<[^>]+>", " ", raw_desc)
                 if link and link not in history and title:
-                    return {"title": title, "link": link, "summary": desc[:1500]}
+                    return {
+                        "title": title,
+                        "link": link,
+                        "summary": desc[:1500],
+                        "image_url": image_url,
+                    }
         except Exception:
             continue
     return None
 
 def get_available_flash_models(client):
-    candidates = ["gemini-3.8-flash"]
+    candidates = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
     try:
         for m in client.models.list():
             name = getattr(m, "name", "")
             if name.startswith("models/"):
                 name = name.replace("models/", "", 1)
+            if name.startswith("gemini-2."):
+                continue
             actions = getattr(m, "supported_actions", []) or []
             if "generateContent" in actions and "gemini" in name and ("flash" in name or "pro" in name):
                 if "embedding" not in name and "image" not in name and "tts" not in name and "robotics" not in name:
@@ -112,13 +132,13 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
   "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
   "full_script": "Narasi lengkap 45-55 detik (sekitar 100-120 kata) diawali hook, bahasa santai, langsung ke inti teknologi/fiturnya tanpa salam pembuka.",
   "caption": "Caption singkat 2 kalimat + 5 hashtag relevan",
-  "image_keywords": ["kata kunci visual 1", "kata kunci visual 2", "kata kunci visual 3"],
+  "video_keywords": ["english stock video keyword 1", "english stock video keyword 2", "english stock video keyword 3"],
   "shopee_keyword": "2-3 kata kunci barang fisik terkait di Shopee (misal: mini proyektor 4k, smart ring, powerbank), atau kosongkan jika berita murni software",
   "source_url": "{article['link']}"
 }}
 """
     last_error = None
-    retry_delays = [5, 15, 30]
+    retry_delays = [5, 15]
     for model_name in models_to_try:
         for attempt, delay in enumerate(retry_delays):
             try:
@@ -129,8 +149,12 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 )
                 data = json.loads(response.text)
                 script_text = data.get("full_script") or data.get("script") or ""
+                keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence technology", "futuristic gadget", "data center server"]
                 data["full_script"] = script_text
                 data["script"] = script_text
+                data["video_keywords"] = keywords
+                data["image_keywords"] = keywords
+                data["image_url"] = article.get("image_url", "")
                 data["source_url"] = article["link"]
                 print(f"Sukses menggunakan model: {model_name}")
                 return data
@@ -138,7 +162,7 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 last_error = e
                 err_str = str(e)
                 print(f"Model {model_name} percobaan {attempt + 1} gagal: {err_str[:160]}")
-                if "404" in err_str or "NOT_FOUND" in err_str:
+                if "404" in err_str or "NOT_FOUND" in err_str or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                     break
                 time.sleep(delay)
 
