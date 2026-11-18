@@ -162,15 +162,51 @@ def get_available_flash_models(client):
         print(f"Gagal mengambil daftar model otomatis: {e}")
     return candidates[:6]
 
+def normalize_output(data, article, episode_num, engine_label):
+    script_text = data.get("full_script") or data.get("script") or ""
+    keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence coding", "software developer screen", "modern laptop setup"]
+    shopee_kw = (data.get("shopee_keyword") or "").strip() or "aksesoris laptop setup"
+    seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "open source", "aplikasi ringan"]
+
+    data["full_script"] = script_text
+    data["script"] = script_text
+    data["video_keywords"] = keywords
+    data["image_keywords"] = keywords
+    data["shopee_keyword"] = shopee_kw
+    data["seo_tags"] = seo_tags
+    data["image_url"] = article.get("image_url", "")
+    data["source_url"] = article["link"]
+    data["episode_num"] = episode_num
+    print(f"Sukses menggunakan {engine_label} | Sumber: {article['link']} | Shopee: {shopee_kw}")
+    return data
+
+def generate_with_groq(prompt, article, episode_num):
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not groq_key:
+        return None
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    payload = json.dumps({
+        "model": "llama-3.3-70b-versatile",
+        "messages": [{"role": "user", "content": prompt}],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.7,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "ai-shorts-autopilot",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        res_json = json.loads(resp.read().decode("utf-8"))
+    content = res_json["choices"][0]["message"]["content"]
+    data = json.loads(content)
+    return normalize_output(data, article, episode_num, "Groq llama-3.3-70b-versatile")
+
 def generate_script(article, topic, episode_num):
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY tidak ditemukan di environment variables.")
-
-    client = genai.Client(api_key=api_key)
-    models_to_try = get_available_flash_models(client)
-    print(f"Daftar model yang akan dicoba: {models_to_try}")
-
     is_repo = article.get("content_type") == "github_repo"
     angle_note = (
         "Konten ini adalah repository GitHub baru (AI skill, plugin AI, atau aplikasi alternatif yang jauh lebih ringan dari software berat berbayar). Jelaskan masalah yang diselesaikan, kenapa lebih ringan/praktis, dan cara pakainya secara singkat."
@@ -211,41 +247,41 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
 }}
 """
     last_error = None
-    retry_delays = [5, 15]
-    for model_name in models_to_try:
-        for attempt, delay in enumerate(retry_delays):
-            try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                data = json.loads(response.text)
-                script_text = data.get("full_script") or data.get("script") or ""
-                keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence coding", "software developer screen", "modern laptop setup"]
-                shopee_kw = (data.get("shopee_keyword") or "").strip() or "aksesoris laptop setup"
-                seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "open source", "aplikasi ringan"]
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        client = genai.Client(api_key=api_key)
+        models_to_try = get_available_flash_models(client)
+        print(f"Daftar model Gemini yang akan dicoba: {models_to_try}")
+        retry_delays = [5, 15]
+        for model_name in models_to_try:
+            for attempt, delay in enumerate(retry_delays):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(response_mime_type="application/json"),
+                    )
+                    data = json.loads(response.text)
+                    return normalize_output(data, article, episode_num, f"Gemini {model_name}")
+                except Exception as e:
+                    last_error = e
+                    err_str = str(e)
+                    print(f"Model {model_name} percobaan {attempt + 1} gagal: {err_str[:160]}")
+                    if any(code in err_str for code in ("403", "PERMISSION_DENIED", "404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
+                        break
+                    time.sleep(delay)
 
-                data["full_script"] = script_text
-                data["script"] = script_text
-                data["video_keywords"] = keywords
-                data["image_keywords"] = keywords
-                data["shopee_keyword"] = shopee_kw
-                data["seo_tags"] = seo_tags
-                data["image_url"] = article.get("image_url", "")
-                data["source_url"] = article["link"]
-                data["episode_num"] = episode_num
-                print(f"Sukses menggunakan model: {model_name} | Sumber: {article['link']} | Shopee: {shopee_kw}")
-                return data
-            except Exception as e:
-                last_error = e
-                err_str = str(e)
-                print(f"Model {model_name} percobaan {attempt + 1} gagal: {err_str[:160]}")
-                if any(code in err_str for code in ("403", "PERMISSION_DENIED", "404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
-                    break
-                time.sleep(delay)
+    if os.environ.get("GROQ_API_KEY", "").strip():
+        try:
+            print("Mencoba fallback ke Groq API (llama-3.3-70b-versatile)...")
+            res = generate_with_groq(prompt, article, episode_num)
+            if res:
+                return res
+        except Exception as e:
+            last_error = e
+            print(f"Fallback Groq gagal: {e}")
 
-    raise RuntimeError(f"Semua model Gemini gagal merespons. Error terakhir: {last_error}")
+    raise RuntimeError(f"Semua model AI gagal merespons. Error terakhir: {last_error}")
 
 if __name__ == "__main__":
     topic = sys.argv[1] if len(sys.argv) > 1 else "tech"
