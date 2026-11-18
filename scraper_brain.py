@@ -1,8 +1,10 @@
+import datetime
 import json
 import os
 import re
 import sys
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from google import genai
@@ -13,12 +15,21 @@ RSS_FEEDS = {
         "https://technode.com/feed/",
         "https://www.scmp.com/rss/320663/feed",
         "https://www.gizmochina.com/feed/",
+        "https://pandaily.com/feed/",
     ],
     "ai": [
         "https://techcrunch.com/category/artificial-intelligence/feed/",
         "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+        "https://venturebeat.com/category/ai/feed/",
+        "https://www.technologyreview.com/feed/",
     ],
 }
+
+GITHUB_FALLBACK_QUERIES = [
+    "ai skill agent plugin",
+    "lightweight alternative open source",
+    "local ai tool free",
+]
 
 def load_history():
     if not os.path.exists("history.txt"):
@@ -66,6 +77,44 @@ def extract_image_from_item(item, raw_desc):
         return match.group(1)
     return ""
 
+def fetch_github_repo_fallback(history):
+    headers = {
+        "User-Agent": "ai-shorts-autopilot",
+        "Accept": "application/vnd.github+json",
+    }
+    since_date = (datetime.date.today() - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
+    for raw_q in GITHUB_FALLBACK_QUERIES:
+        try:
+            q = urllib.parse.quote(f"{raw_q} created:>{since_date}")
+            api_url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=10"
+            req = urllib.request.Request(api_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            for repo in payload.get("items", []):
+                repo_url = repo.get("html_url", "").strip()
+                repo_name = repo.get("full_name", "").strip()
+                desc = (repo.get("description") or "").strip()
+                stars = repo.get("stargazers_count", 0)
+                lang = repo.get("language") or "Open Source"
+                topics = ", ".join(repo.get("topics", [])[:5])
+                if repo_url and repo_url not in history and len(desc) > 15:
+                    summary = (
+                        f"Repository GitHub baru: {repo_name} ({stars} stars, bahasa {lang}). "
+                        f"Deskripsi: {desc}. Topik terkait: {topics}. "
+                        f"Bahas sebagai tool/plugin/skill AI baru atau alternatif ringan gratis."
+                    )
+                    return {
+                        "title": f"Repository GitHub Baru: {repo_name}",
+                        "link": repo_url,
+                        "summary": summary[:1500],
+                        "image_url": "",
+                        "content_type": "github_repo",
+                    }
+        except Exception as e:
+            print(f"Fallback GitHub query '{raw_q}' gagal: {e}")
+            continue
+    return None
+
 def fetch_latest_article(topic, history):
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["tech"])
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -87,10 +136,13 @@ def fetch_latest_article(topic, history):
                         "link": link,
                         "summary": desc[:1500],
                         "image_url": image_url,
+                        "content_type": "news",
                     }
         except Exception:
             continue
-    return None
+
+    print(f"Semua RSS untuk topik '{topic}' habis/kosong. Mengaktifkan fallback repository GitHub...")
+    return fetch_github_repo_fallback(history)
 
 def get_available_flash_models(client):
     candidates = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
@@ -116,37 +168,42 @@ def generate_script(article, topic, episode_num):
         raise ValueError("GEMINI_API_KEY tidak ditemukan di environment variables.")
 
     client = genai.Client(api_key=api_key)
-    prefix = f"[Tech China #{episode_num:02d}]" if topic == "tech" else f"[AI Gratis #{episode_num:02d}]"
     models_to_try = get_available_flash_models(client)
     print(f"Daftar model yang akan dicoba: {models_to_try}")
 
-    prompt = f"""
-Kamu adalah YouTube Growth & SEO Strategist spesialis konten teknologi dan AI viral (YouTube Shorts, Reels, TikTok).
-Tugasmu mengubah berita berikut menjadi naskah video pendek berdaya retensi tinggi dengan optimasi CTR & SEO YouTube maksimal.
+    is_repo = article.get("content_type") == "github_repo"
+    angle_note = (
+        "Konten ini adalah repository GitHub baru (AI skill, plugin AI, atau aplikasi alternatif yang jauh lebih ringan dari software berat berbayar). Jelaskan masalah yang diselesaikan, kenapa lebih ringan/praktis, dan cara pakainya secara singkat."
+        if is_repo
+        else "Konten ini adalah berita AI/teknologi terbaru. Soroti terobosan utama dan dampaknya bagi pengguna sehari-hari."
+    )
 
-Data Berita:
+    prompt = f"""
+Kamu adalah YouTube Growth & SEO Strategist spesialis konten teknologi, AI, dan open-source viral (YouTube Shorts, Reels, TikTok).
+{angle_note}
+
+Data Sumber:
 Judul: {article['title']}
 Ringkasan: {article['summary']}
 URL: {article['link']}
 
 Aturan Optimasi Wajib:
-1. JUDUL (series_title): Gunakan formula Curiosity Gap + angka/kontras kuat, maksimal 55 karakter setelah prefix "{prefix} ". Hindari clickbait kosong; tonjolkan manfaat atau dampak langsung ke penonton Indonesia.
+1. JUDUL (series_title): JANGAN gunakan tanda kurung siku seperti [Tech #01] di awal judul agar tidak terdeteksi spam oleh algoritma. Buat judul alami yang memicu rasa penasaran (Curiosity Gap), maksimal 58 karakter.
 2. HOOK & RETENTION LOOP (full_script):
-   - Kalimat pertama (0-3 detik) wajib langsung memancing rasa penasaran atau menyebut masalah/fakta mengejutkan tanpa basa-basi ("Halo guys", "Selamat datang", dll).
-   - Isi narasi padat 45-55 detik (105-125 kata), kalimat pendek-pendek ritmis, mudah dibaca voiceover Indonesia.
-   - Kalimat terakhir dibuat sebagai *seamless loop* atau pertanyaan pemicu komentar singkat agar penonton mengulang video atau berkomentar.
+   - Kalimat pertama (0-3 detik) langsung to the point menyebut fakta/solusi mengejutkan tanpa salam pembuka.
+   - Narasi padat 45-55 detik (105-125 kata), kalimat pendek ritmis, bahasa Indonesia santai & jelas.
+   - Kalimat terakhir berupa pertanyaan pemicu komentar atau kalimat yang menyambung mulus ke kalimat pembuka (*seamless loop*).
 3. SEO DESCRIPTION (caption):
-   - Kalimat 1-2 mengandung kata kunci pencarian utama secara alami (natural keyword placement).
-   - Tambahkan ajakan diskusi 1 baris singkat + 5 hashtag pencarian spesifik (bukan hashtag umum).
-4. SEO TAGS (seo_tags): 8-10 kata kunci pencarian YouTube Bahasa Indonesia & Inggris yang relevan dengan topik berita.
-5. MONETISASI (shopee_keyword): WAJIB isi 2-3 kata kunci produk fisik nyata di Shopee yang paling relevan dengan konten ini (jika berita gadget isi nama gadgetnya; jika berita AI/software isi perangkat pendukung kerja/HP seperti: mini pc, mic clip on wireless, holder hp meja, powerbank fast charging, lampu monitor). Dilarang kosong.
+   - 2 kalimat alami kaya kata kunci pencarian tanpa link eksternal (link ditaruh di komentar agar tidak kena penalti reach) + 5 hashtag spesifik.
+4. SEO TAGS (seo_tags): 8-10 kata kunci pencarian YouTube Bahasa Indonesia & Inggris yang relevan.
+5. MONETISASI (shopee_keyword): WAJIB isi 2-3 kata kunci produk fisik di Shopee yang relevan dengan kebutuhan penonton video ini (misal: mini pc, ssd eksternal, mic clip on wireless, holder hp meja, cooling pad laptop, powerbank fast charging). Dilarang kosong.
 
 Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
 {{
-  "series_title": "{prefix} Judul CTR Tinggi Maksimal 55 Karakter",
+  "series_title": "Judul Alami CTR Tinggi Maksimal 58 Karakter",
   "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
   "full_script": "Narasi lengkap 45-55 detik diawali hook, bahasa santai, ritmis, diakhiri pemicu komentar/loop.",
-  "caption": "Deskripsi SEO 2 kalimat kaya kata kunci + pertanyaan pemicu komentar + 5 hashtag relevan",
+  "caption": "Deskripsi SEO 2 kalimat kaya kata kunci + 5 hashtag relevan",
   "seo_tags": ["tag seo 1", "tag seo 2", "tag seo 3", "tag seo 4", "tag seo 5", "tag seo 6", "tag seo 7", "tag seo 8"],
   "video_keywords": ["english stock video keyword 1", "english stock video keyword 2", "english stock video keyword 3"],
   "shopee_keyword": "2-3 kata kunci produk fisik Shopee",
@@ -165,9 +222,9 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 )
                 data = json.loads(response.text)
                 script_text = data.get("full_script") or data.get("script") or ""
-                keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence technology", "futuristic gadget", "data center server"]
-                shopee_kw = (data.get("shopee_keyword") or "").strip() or "gadget unik viral"
-                seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "gadget", "china tech"]
+                keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence coding", "software developer screen", "modern laptop setup"]
+                shopee_kw = (data.get("shopee_keyword") or "").strip() or "aksesoris laptop setup"
+                seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "open source", "aplikasi ringan"]
 
                 data["full_script"] = script_text
                 data["script"] = script_text
@@ -177,7 +234,8 @@ Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
                 data["seo_tags"] = seo_tags
                 data["image_url"] = article.get("image_url", "")
                 data["source_url"] = article["link"]
-                print(f"Sukses menggunakan model: {model_name} | Shopee keyword: {shopee_kw}")
+                data["episode_num"] = episode_num
+                print(f"Sukses menggunakan model: {model_name} | Sumber: {article['link']} | Shopee: {shopee_kw}")
                 return data
             except Exception as e:
                 last_error = e
@@ -194,7 +252,7 @@ if __name__ == "__main__":
     history = load_history()
     article = fetch_latest_article(topic, history)
     if not article:
-        raise RuntimeError(f"Tidak ada artikel baru ditemukan untuk topik: {topic}")
+        raise RuntimeError(f"Tidak ada artikel maupun repository baru ditemukan untuk topik: {topic}")
 
     ep = peek_next_episode(topic)
     script_data = generate_script(article, topic, ep)
