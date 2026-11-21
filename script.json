@@ -1,32 +1,31 @@
 {
-  "series_title": "Tencent Rilis Model AI Hy4: Bisa Baca Jutaan Data!",
-  "hook": "Tencent baru saja merilis model AI Hy4 yang bikin geger, sekarang bisa kamu pakai gratis!",
-  "full_script": "Tencent resmi merilis bobot model AI Hy4 ke publik di bawah lisensi Apache 2.0. Ini artinya, pengembang bebas memakai, memodifikasi, bahkan menggunakannya untuk kebutuhan komersial tanpa biaya. Yang paling gila? Model ini punya kapasitas context window hingga sejuta token. Bayangkan, kamu bisa memasukkan ribuan halaman dokumen, puluhan video, hingga ratusan foto sekaligus untuk dianalisis dalam sekali klik. Ini benar-benar lompatan besar bagi dunia AI open-source karena sebelumnya teknologi sekuat ini hanya tertutup rapat di balik tembok raksasa teknologi. Sekarang siapa saja bisa membangun aplikasi AI canggih di komputer sendiri. Apakah ini ancaman serius bagi dominasi OpenAI atau justru kabar baik buat para developer lokal di luar sana? Tulis pendapat kalian di kolom komentar dan ingat, karena Tencent baru saja...",
-  "caption": "Tencent merilis model AI Hy4 dengan dukungan context window sejuta token yang bisa diakses dan dikembangkan secara gratis oleh siapa saja. Teknologi open-source ini bakal mengubah cara kita mengelola data besar secara lokal dan efisien. #TencentHy4 #ArtificialIntelligence #OpenSourceAI #TechNewsIndonesia #InovasiAI",
+  "series_title": "AI Makin Jago Coding Tapi Payah Mengambil Keputusan",
+  "hook": "Ternyata AI makin jago coding tapi masih payah dalam hal ini.",
+  "full_script": "Ternyata AI makin jago coding tapi masih payah dalam hal ini. Laporan terbaru dari METR mengungkap grafik kemampuan AI yang bikin geger. Model AI memang berkembang eksponensial dalam urusan teknis dan coding, tapi soal 'judgement' atau mengambil keputusan logis, mereka masih sering salah langkah. Ini artinya, AI belum bisa menggantikan peran otak manusia sepenuhnya saat kita butuh keputusan kritis yang kompleks. Jadi jangan telan mentah-mentah semua saran dari AI, ya. Kemampuan mereka yang jago coding justru membuat kita harus lebih teliti saat memverifikasi hasil kerjanya. Kalau menurut kalian, apakah di masa depan AI bakal bisa punya logika sebaik manusia, atau justru bakal selamanya jadi asisten teknis yang perlu diawasi? Tulis pendapat kalian di bawah karena ternyata AI makin jago coding tapi masih payah dalam hal ini.",
+  "caption": "Terobosan terbaru menunjukkan perkembangan AI yang sangat cepat dalam bidang coding namun masih lemah di pengambilan keputusan. Pahami batas kemampuan teknologi AI agar kamu bisa lebih bijak menggunakannya dalam pekerjaan sehari-hari. #AI #ArtificialIntelligence #TechNews #Teknologi #Coding",
   "seo_tags": [
-    "Tencent Hy4",
-    "AI open source",
-    "kecerdasan buatan",
-    "berita teknologi",
-    "AI terbaru",
-    "model AI gratis",
-    "large language model",
-    "teknologi AI",
-    "data science indonesia"
+    "berita AI terbaru",
+    "perkembangan AI",
+    "AI coding",
+    "masa depan teknologi",
+    "dampak AI",
+    "artificial intelligence news",
+    "teknologi terkini",
+    "AI vs manusia"
   ],
   "video_keywords": [
-    "futuristic data visualization",
-    "neural network animation",
-    "technology news concept"
+    "ai neural network",
+    "coding software",
+    "futuristic technology"
   ],
-  "shopee_keyword": "mini pc, ssd eksternal, laptop performa tinggi",
-  "source_url": "https://technode.com/2026/11/20/tencent-releases-hy4-model-weights-with-million-token-context/",
-  "script": "Tencent resmi merilis bobot model AI Hy4 ke publik di bawah lisensi Apache 2.0. Ini artinya, pengembang bebas memakai, memodifikasi, bahkan menggunakannya untuk kebutuhan komersial tanpa biaya. Yang paling gila? Model ini punya kapasitas context window hingga sejuta token. Bayangkan, kamu bisa memasukkan ribuan halaman dokumen, puluhan video, hingga ratusan foto sekaligus untuk dianalisis dalam sekali klik. Ini benar-benar lompatan besar bagi dunia AI open-source karena sebelumnya teknologi sekuat ini hanya tertutup rapat di balik tembok raksasa teknologi. Sekarang siapa saja bisa membangun aplikasi AI canggih di komputer sendiri. Apakah ini ancaman serius bagi dominasi OpenAI atau justru kabar baik buat para developer lokal di luar sana? Tulis pendapat kalian di kolom komentar dan ingat, karena Tencent baru saja...",
+  "shopee_keyword": "laptop gaming, mechanical keyboard, mouse wireless",
+  "source_url": "https://www.technologyreview.com/2026/11/20/1149399/the-most-misunderstood-graph-in-ai-just-got-a-major-update/",
+  "script": "Ternyata AI makin jago coding tapi masih payah dalam hal ini. Laporan terbaru dari METR mengungkap grafik kemampuan AI yang bikin geger. Model AI memang berkembang eksponensial dalam urusan teknis dan coding, tapi soal 'judgement' atau mengambil keputusan logis, mereka masih sering salah langkah. Ini artinya, AI belum bisa menggantikan peran otak manusia sepenuhnya saat kita butuh keputusan kritis yang kompleks. Jadi jangan telan mentah-mentah semua saran dari AI, ya. Kemampuan mereka yang jago coding justru membuat kita harus lebih teliti saat memverifikasi hasil kerjanya. Kalau menurut kalian, apakah di masa depan AI bakal bisa punya logika sebaik manusia, atau justru bakal selamanya jadi asisten teknis yang perlu diawasi? Tulis pendapat kalian di bawah karena ternyata AI makin jago coding tapi masih payah dalam hal ini.",
   "image_keywords": [
-    "futuristic data visualization",
-    "neural network animation",
-    "technology news concept"
+    "ai neural network",
+    "coding software",
+    "futuristic technology"
   ],
-  "image_url": "https://i0.wp.com/technode.com/wp-content/uploads/2026/10/feed-20261014-cn-365024.jpg?fit=1024%2C683&amp;ssl=1",
-  "episode_num": 9
+  "image_url": "",
+  "episode_num": 5
 }
