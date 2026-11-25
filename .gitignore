@@ -8,3 +8,5 @@ token.pickle
 concat.txt
 audio_concat.txt
 __pycache__/
+client_secret.json
+token.pickle
