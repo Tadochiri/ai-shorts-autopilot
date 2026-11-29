@@ -1,9 +1,6 @@
 name: Daily AI & China Tech Shorts Auto-Poster
 
 on:
-  schedule:
-    - cron: '40 4 * * *'
-    - cron: '40 10 * * *'
   workflow_dispatch:
     inputs:
       topic:
@@ -47,17 +44,6 @@ jobs:
         run: |
           echo "$YT_TOKEN_B64" | base64 -d > token.pickle
 
-      - name: Determine Topic
-        id: set_topic
-        run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "topic=${{ github.event.inputs.topic }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event.schedule }}" == "40 10 * * *" ]; then
-            echo "topic=ai" >> $GITHUB_OUTPUT
-          else
-            echo "topic=tech" >> $GITHUB_OUTPUT
-          fi
-
       - name: Run Full Content Pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -65,7 +51,7 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: |
-          python scraper_brain.py ${{ steps.set_topic.outputs.topic }}
+          python scraper_brain.py ${{ github.event.inputs.topic }}
           if [ -f video_maker.py ]; then python video_maker.py; fi
           if [ -f main.py ] && [ ! -f final_output.mp4 ]; then python main.py; fi
           python youtube_uploader.py
@@ -74,7 +60,7 @@ jobs:
         if: always() && hashFiles('final_output.mp4') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: shorts-${{ steps.set_topic.outputs.topic }}-${{ github.run_number }}
+          name: shorts-${{ github.event.inputs.topic }}-${{ github.run_number }}
           path: final_output.mp4
           retention-days: 5
 
