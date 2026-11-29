@@ -2,14 +2,14 @@ name: Daily AI & China Tech Shorts Auto-Poster
 
 on:
   schedule:
-    - cron: '40 4 * * *'   # 11.40 WIB (antisipasi antrean GitHub agar tayang ~12.00 WIB)
-    - cron: '40 10 * * *'  # 17.40 WIB (antisipasi antrean GitHub agar tayang ~18.00 WIB)
+    - cron: '40 4 * * *'
+    - cron: '40 10 * * *'
   workflow_dispatch:
     inputs:
       topic:
         description: 'Pilih topik (tech atau ai)'
         required: true
-        default: 'tech'
+        default: 'ai'
         type: choice
         options:
           - tech
@@ -30,49 +30,57 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg & Dependencies
+      - name: Install system dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
 
-      - name: Restore YouTube Token
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install google-genai google-api-python-client google-auth-oauthlib google-auth-httplib2 edge-tts pillow moviepy requests
+
+      - name: Decode YouTube OAuth Token
         env:
           YT_TOKEN_B64: ${{ secrets.YT_TOKEN_B64 }}
         run: |
-          echo "$YT_TOKEN_B64" | base64 --decode > token.pickle
+          echo "$YT_TOKEN_B64" | base64 -d > token.pickle
 
-      - name: Determine Topic by Schedule or Manual Input
+      - name: Determine Topic
         id: set_topic
         run: |
           if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "TOPIC=${{ github.event.inputs.topic }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event.schedule }}" == "40 4 * * *" ]; then
-            echo "TOPIC=tech" >> $GITHUB_OUTPUT
+            echo "topic=${{ github.event.inputs.topic }}" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event.schedule }}" == "40 10 * * *" ]; then
+            echo "topic=ai" >> $GITHUB_OUTPUT
           else
-            echo "TOPIC=ai" >> $GITHUB_OUTPUT
+            echo "topic=tech" >> $GITHUB_OUTPUT
           fi
 
       - name: Run Full Content Pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: |
-          python scraper_brain.py ${{ steps.set_topic.outputs.TOPIC }}
-          python video_maker.py
+          python scraper_brain.py ${{ steps.set_topic.outputs.topic }}
+          if [ -f video_maker.py ]; then python video_maker.py; fi
+          if [ -f main.py ] && [ ! -f final_output.mp4 ]; then python main.py; fi
           python youtube_uploader.py
 
-      - name: Upload Clean Video Artifact
+      - name: Upload Video Artifact
+        if: always() && hashFiles('final_output.mp4') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: shorts-${{ steps.set_topic.outputs.TOPIC }}-${{ github.run_number }}
+          name: shorts-${{ steps.set_topic.outputs.topic }}-${{ github.run_number }}
           path: final_output.mp4
-          retention-days: 7
+          retention-days: 5
 
-      - name: Save History to Prevent Duplicates
+      - name: Save History & Counter
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add history.txt script.json counter.json
-          git commit -m "Auto-post [${{ steps.set_topic.outputs.TOPIC }}] & update history" || exit 0
-          git push
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add history.txt counter.json script.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update history and counter" && git push)
