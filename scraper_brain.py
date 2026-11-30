@@ -1,299 +1,350 @@
-import datetime
-import json
 import os
-import re
 import sys
+import json
+import re
 import time
-import urllib.parse
+import random
 import urllib.request
+import urllib.parse
+import urllib.error
 import xml.etree.ElementTree as ET
-from google import genai
-from google.genai import types
+from datetime import datetime, timedelta
+
+# ==========================================
+# KONFIGURASI UTAMA & AFFILIATE
+# ==========================================
+SHOPEE_AFFILIATE_ID = "11306282099"
+SHOPEE_FALLBACK_LINK = "https://s.shopee.co.id/7KybqAzX0C"
+
+HISTORY_FILE = "history.txt"
+COUNTER_FILE = "counter.json"
+OUTPUT_SCRIPT_FILE = "script.json"
 
 RSS_FEEDS = {
     "tech": [
-        "https://technode.com/feed/",
         "https://www.scmp.com/rss/320663/feed",
-        "https://www.gizmochina.com/feed/",
+        "https://technode.com/feed/",
         "https://pandaily.com/feed/",
+        "https://36kr.com/feed",
+        "https://news.google.com/rss/search?q=China+tech+AI+robotics+when:2d&hl=en-US&gl=US&ceid=US:en"
     ],
     "ai": [
         "https://techcrunch.com/category/artificial-intelligence/feed/",
         "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
         "https://venturebeat.com/category/ai/feed/",
-        "https://www.technologyreview.com/feed/",
-    ],
+        "https://news.google.com/rss/search?q=open+source+AI+tool+release+when:2d&hl=en-US&gl=US&ceid=US:en"
+    ]
 }
 
-GITHUB_FALLBACK_QUERIES = [
-    "ai skill agent plugin",
-    "lightweight alternative open source",
-    "local ai tool free",
-]
-
+# ==========================================
+# HELPER FILE & STATE
+# ==========================================
 def load_history():
-    if not os.path.exists("history.txt"):
+    if not os.path.exists(HISTORY_FILE):
         return set()
-    with open("history.txt", "r", encoding="utf-8") as f:
-        return {line.strip() for line in f if line.strip()}
+    with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+        return set(line.strip() for line in f if line.strip())
 
 def save_history(url):
-    with open("history.txt", "a", encoding="utf-8") as f:
-        f.write(url + "\n")
+    with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+        f.write(url.strip() + "\n")
 
-def peek_next_episode(topic):
-    counter_file = "counter.json"
-    counts = {"tech": 0, "ai": 0}
-    if os.path.exists(counter_file):
+def get_and_increment_counter(topic):
+    data = {"tech": 1, "ai": 1}
+    if os.path.exists(COUNTER_FILE):
         try:
-            with open(counter_file, "r", encoding="utf-8") as f:
-                counts = json.load(f)
+            with open(COUNTER_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
         except Exception:
             pass
-    return counts.get(topic, 0) + 1
+    ep = data.get(topic, 1)
+    data[topic] = ep + 1
+    with open(COUNTER_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    return ep
 
-def commit_episode(topic, episode_num):
-    counter_file = "counter.json"
-    counts = {"tech": 0, "ai": 0}
-    if os.path.exists(counter_file):
-        try:
-            with open(counter_file, "r", encoding="utf-8") as f:
-                counts = json.load(f)
-        except Exception:
-            pass
-    counts[topic] = episode_num
-    with open(counter_file, "w", encoding="utf-8") as f:
-        json.dump(counts, f, indent=2)
+def build_shopee_affiliate_link(keyword):
+    if not keyword or not keyword.strip():
+        return SHOPEE_FALLBACK_LINK
+    encoded_kw = urllib.parse.quote(keyword.strip())
+    target_url = f"https://shopee.co.id/search?keyword={encoded_kw}"
+    encoded_target = urllib.parse.quote(target_url, safe="")
+    return f"https://s.shopee.co.id/an_redir?origin_link={encoded_target}&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=shorts_auto"
 
-def extract_image_from_item(item, raw_desc):
-    for elem in item.iter():
-        tag = elem.tag.split("}")[-1].lower()
-        if tag in ("content", "thumbnail", "enclosure"):
-            url = elem.attrib.get("url", "")
-            if url and any(ext in url.lower() for ext in (".jpg", ".jpeg", ".png", ".webp")):
-                return url
-    match = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', raw_desc, re.IGNORECASE)
-    if match:
-        return match.group(1)
-    return ""
+# ==========================================
+# PENGAMBIL BERITA RSS & GITHUB TRENDING REPO
+# ==========================================
+def fetch_rss_articles(topic, history):
+    articles = []
+    feeds = RSS_FEEDS.get(topic, RSS_FEEDS["ai"])
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
-def fetch_github_repo_fallback(history):
-    headers = {
-        "User-Agent": "ai-shorts-autopilot",
-        "Accept": "application/vnd.github+json",
-    }
-    since_date = (datetime.date.today() - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
-    for raw_q in GITHUB_FALLBACK_QUERIES:
-        try:
-            q = urllib.parse.quote(f"{raw_q} created:>{since_date}")
-            api_url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=10"
-            req = urllib.request.Request(api_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            for repo in payload.get("items", []):
-                repo_url = repo.get("html_url", "").strip()
-                repo_name = repo.get("full_name", "").strip()
-                desc = (repo.get("description") or "").strip()
-                stars = repo.get("stargazers_count", 0)
-                lang = repo.get("language") or "Open Source"
-                topics = ", ".join(repo.get("topics", [])[:5])
-                if repo_url and repo_url not in history and len(desc) > 15:
-                    summary = (
-                        f"Repository GitHub baru: {repo_name} ({stars} stars, bahasa {lang}). "
-                        f"Deskripsi: {desc}. Topik terkait: {topics}. "
-                        f"Bahas sebagai tool/plugin/skill AI baru atau alternatif ringan gratis."
-                    )
-                    return {
-                        "title": f"Repository GitHub Baru: {repo_name}",
-                        "link": repo_url,
-                        "summary": summary[:1500],
-                        "image_url": "",
-                        "content_type": "github_repo",
-                    }
-        except Exception as e:
-            print(f"Fallback GitHub query '{raw_q}' gagal: {e}")
-            continue
-    return None
-
-def fetch_latest_article(topic, history):
-    feeds = RSS_FEEDS.get(topic, RSS_FEEDS["tech"])
-    headers = {"User-Agent": "Mozilla/5.0"}
     for feed_url in feeds:
         try:
             req = urllib.request.Request(feed_url, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=12) as resp:
                 xml_data = resp.read()
             root = ET.fromstring(xml_data)
-            for item in root.findall(".//item"):
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                raw_desc = (item.findtext("description") or "").strip()
-                image_url = extract_image_from_item(item, raw_desc)
-                desc = re.sub(r"<[^>]+>", " ", raw_desc)
-                if link and link not in history and title:
-                    return {
+            for item in root.findall(".//item")[:8]:
+                title_el = item.find("title")
+                link_el = item.find("link")
+                desc_el = item.find("description")
+                if title_el is None or link_el is None:
+                    continue
+                title = (title_el.text or "").strip()
+                link = (link_el.text or "").strip()
+                desc = re.sub(r"<[^>]+>", "", (desc_el.text or "")).strip()[:500]
+                if link and link not in history and len(title) > 15:
+                    articles.append({
                         "title": title,
-                        "link": link,
-                        "summary": desc[:1500],
-                        "image_url": image_url,
-                        "content_type": "news",
-                    }
-        except Exception:
-            continue
+                        "url": link,
+                        "summary": desc or title,
+                        "source_type": "news"
+                    })
+        except Exception as e:
+            print(f"Skip feed {feed_url}: {e}")
+    return articles
 
-    print(f"Semua RSS untuk topik '{topic}' habis/kosong. Mengaktifkan fallback repository GitHub...")
-    return fetch_github_repo_fallback(history)
+def fetch_github_trending_repos(history):
+    repos = []
+    since_date = (datetime.utcnow() - timedelta(days=14)).strftime("%Y-%m-%d")
+    queries = [
+        f"topic:ai+created:>{since_date}",
+        f"topic:llm+created:>{since_date}",
+        f"ai+agent+skill+created:>{since_date}"
+    ]
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/vnd.github+json"
+    }
+    for q in queries:
+        try:
+            url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=8"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for item in data.get("items", []):
+                html_url = item.get("html_url", "")
+                if not html_url or html_url in history:
+                    continue
+                name = item.get("full_name", "")
+                desc = item.get("description") or "Open-source AI repository"
+                stars = item.get("stargazers_count", 0)
+                lang = item.get("language") or "Python"
+                repos.append({
+                    "title": f"GitHub Open-Source Baru: {name} ({stars} Stars)",
+                    "url": html_url,
+                    "summary": f"Repository open-source {name} berbasis {lang} dengan {stars} bintang. Deskripsi: {desc}",
+                    "source_type": "github"
+                })
+        except Exception as e:
+            print(f"Skip GitHub search {q}: {e}")
+    return repos
 
-def get_available_flash_models(client):
-    candidates = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"]
-    try:
-        for m in client.models.list():
-            name = getattr(m, "name", "")
-            if name.startswith("models/"):
-                name = name.replace("models/", "", 1)
-            if name.startswith("gemini-2."):
-                continue
-            actions = getattr(m, "supported_actions", []) or []
-            if "generateContent" in actions and "gemini" in name and ("flash" in name or "pro" in name):
-                if "embedding" not in name and "image" not in name and "tts" not in name and "robotics" not in name:
-                    if name not in candidates:
-                        candidates.append(name)
-    except Exception as e:
-        print(f"Gagal mengambil daftar model otomatis: {e}")
-    return candidates[:6]
+def pick_best_source(topic, history):
+    if topic == "ai":
+        candidates = fetch_rss_articles("ai", history)
+        if not candidates or random.random() < 0.45:
+            gh_repos = fetch_github_trending_repos(history)
+            if gh_repos:
+                candidates = gh_repos + candidates
+    else:
+        candidates = fetch_rss_articles("tech", history)
+        if not candidates:
+            candidates = fetch_rss_articles("ai", history) + fetch_github_trending_repos(history)
 
-def normalize_output(data, article, episode_num, engine_label):
-    script_text = data.get("full_script") or data.get("script") or ""
-    keywords = data.get("video_keywords") or data.get("image_keywords") or ["artificial intelligence coding", "software developer screen", "modern laptop setup"]
-    shopee_kw = (data.get("shopee_keyword") or "").strip() or "aksesoris laptop setup"
-    seo_tags = data.get("seo_tags") or ["teknologi", "ai", "shorts", "open source", "aplikasi ringan"]
+    if not candidates:
+        raise RuntimeError("Tidak ada artikel berita atau repository GitHub baru yang belum pernah dipakai.")
+    return candidates[0]
 
-    data["full_script"] = script_text
-    data["script"] = script_text
-    data["video_keywords"] = keywords
-    data["image_keywords"] = keywords
-    data["shopee_keyword"] = shopee_kw
-    data["seo_tags"] = seo_tags
-    data["image_url"] = article.get("image_url", "")
-    data["source_url"] = article["link"]
-    data["episode_num"] = episode_num
-    print(f"Sukses menggunakan {engine_label} | Sumber: {article['link']} | Shopee: {shopee_kw}")
-    return data
+# ==========================================
+# PEMANGGIL AI (GEMINI AUTO-DISCOVERY + GROQ)
+# ==========================================
+def build_prompt(article, topic):
+    angle = "teknologi China terbaru" if topic == "tech" else "perkembangan AI & tool open-source GitHub"
+    return f"""Kamu adalah penulis skrip YouTube Shorts / Reels / TikTok viral berbahasa Indonesia tentang {angle}.
+Buat skrip video pendek berdurasi 35-45 detik berdasarkan sumber berikut:
 
-def generate_with_groq(prompt, article, episode_num):
-    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+JUDUL SUMBER: {article['title']}
+RINGKASAN: {article['summary']}
+TIPE SUMBER: {article['source_type']}
+
+ATURAN WAJIB:
+1. Hook 3 detik pertama harus memicu rasa penasaran tinggi (tanpa basa-basi sapaan seperti "Halo guys").
+2. Bahasa Indonesia lugas, padat, informatif, mudah dipahami penonton umum.
+3. Judul YouTube wajib memancing klik (high CTR), mengandung kata kunci SEO, maksimal 68 karakter, DILARANG memakai nomor seri kurung siku seperti [Ep. 1] atau #1.
+4. Sertakan kata kunci produk fisik relevan yang dijual di Shopee Indonesia (contoh: "mini pc", "webcam hd", "microphone clip on", "keyboard mechanical", "powerbank fast charging") untuk rekomendasi gadget di komentar.
+5. Output HANYA JSON valid tanpa markdown ```json atau teks tambahan apa pun dengan struktur persis berikut:
+{{
+  "title": "Judul YouTube CTR tinggi maksimal 68 karakter",
+  "hook": "Kalimat pembuka 1 kalimat tajam",
+  "script": "Narasi lengkap voiceover 75-95 kata mengalir alami tanpa simbol aneh atau emoji",
+  "visual_keywords": ["keyword inggris 1", "keyword inggris 2", "keyword inggris 3", "keyword inggris 4"],
+  "shopee_keyword": "kata kunci produk gadget relevan di shopee",
+  "shopee_cta": "Kalimat ajakan singkat 1 baris untuk cek gadget di komentar",
+  "tags": ["ai", "teknologi", "shorts", "beritaai", "gadget"]
+}}"""
+
+def extract_json_object(raw_text):
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1:
+        cleaned = cleaned[start:end + 1]
+    return json.loads(cleaned)
+
+def call_gemini_api(prompt, gemini_key):
+    if not gemini_key:
+        raise RuntimeError("GEMINI_API_KEY kosong.")
+
+    # Deteksi tipe key: Vertex Express (AQ....) vs Google AI Studio (AIza...)
+    if gemini_key.startswith("AQ."):
+        models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+        base_urls = [
+            "[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent?key={key}",
+            "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={key}"
+        ]
+    else:
+        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
+        base_urls = [
+            "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={key}"
+        ]
+
+    payload = json.dumps({
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900}
+    }).encode("utf-8")
+
+    last_err = None
+    for url_tpl in base_urls:
+        for model in models:
+            url = url_tpl.format(model=model, key=urllib.parse.quote(gemini_key, safe=""))
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+                return extract_json_object(text)
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", errors="ignore")[:200]
+                last_err = f"HTTP {e.code}: {body}"
+                print(f"Gemini ({model}) gagal: {last_err}")
+                if e.code in (401, 403):
+                    break
+            except Exception as e:
+                last_err = str(e)
+                print(f"Gemini ({model}) error: {last_err}")
+    raise RuntimeError(f"Gemini gagal: {last_err}")
+
+def call_groq_api(prompt, groq_key):
     if not groq_key:
-        return None
-    url = "https://api.groq.com/openai/v1/chat/completions"
+        raise RuntimeError("GROQ_API_KEY kosong.")
+
+    url = "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
     payload = json.dumps({
         "model": "llama-3.3-70b-versatile",
-        "messages": [{"role": "user", "content": prompt}],
-        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": "Kamu adalah asisten pembuat skrip video pendek yang selalu membalas dalam format JSON valid."},
+            {"role": "user", "content": prompt}
+        ],
         "temperature": 0.7,
+        "max_tokens": 900,
+        "response_format": {"type": "json_object"}
     }).encode("utf-8")
+
     req = urllib.request.Request(
         url,
         data=payload,
         headers={
-            "Authorization": f"Bearer {groq_key}",
+            "Authorization": f"Bearer {groq_key.strip()}",
             "Content-Type": "application/json",
-            "User-Agent": "ai-shorts-autopilot",
+            "User-Agent": "Mozilla/5.0"
         },
+        method="POST"
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        res_json = json.loads(resp.read().decode("utf-8"))
-    content = res_json["choices"][0]["message"]["content"]
-    data = json.loads(content)
-    return normalize_output(data, article, episode_num, "Groq llama-3.3-70b-versatile")
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    text = data["choices"][0]["message"]["content"]
+    return extract_json_object(text)
 
-def generate_script(article, topic, episode_num):
-    is_repo = article.get("content_type") == "github_repo"
-    angle_note = (
-        "Konten ini adalah repository GitHub baru (AI skill, plugin AI, atau aplikasi alternatif yang jauh lebih ringan dari software berat berbayar). Jelaskan masalah yang diselesaikan, kenapa lebih ringan/praktis, dan cara pakainya secara singkat."
-        if is_repo
-        else "Konten ini adalah berita AI/teknologi terbaru. Soroti terobosan utama dan dampaknya bagi pengguna sehari-hari."
-    )
-
-    prompt = f"""
-Kamu adalah YouTube Growth & SEO Strategist spesialis konten teknologi, AI, dan open-source viral (YouTube Shorts, Reels, TikTok).
-{angle_note}
-
-Data Sumber:
-Judul: {article['title']}
-Ringkasan: {article['summary']}
-URL: {article['link']}
-
-Aturan Optimasi Wajib:
-1. JUDUL (series_title): JANGAN gunakan tanda kurung siku seperti [Tech #01] di awal judul agar tidak terdeteksi spam oleh algoritma. Buat judul alami yang memicu rasa penasaran (Curiosity Gap), maksimal 58 karakter.
-2. HOOK & RETENTION LOOP (full_script):
-   - Kalimat pertama (0-3 detik) langsung to the point menyebut fakta/solusi mengejutkan tanpa salam pembuka.
-   - Narasi padat 45-55 detik (105-125 kata), kalimat pendek ritmis, bahasa Indonesia santai & jelas.
-   - Kalimat terakhir berupa pertanyaan pemicu komentar atau kalimat yang menyambung mulus ke kalimat pembuka (*seamless loop*).
-3. SEO DESCRIPTION (caption):
-   - 2 kalimat alami kaya kata kunci pencarian tanpa link eksternal (link ditaruh di komentar agar tidak kena penalti reach) + 5 hashtag spesifik.
-4. SEO TAGS (seo_tags): 8-10 kata kunci pencarian YouTube Bahasa Indonesia & Inggris yang relevan.
-5. MONETISASI (shopee_keyword): WAJIB isi 2-3 kata kunci produk fisik di Shopee yang relevan dengan kebutuhan penonton video ini (misal: mini pc, ssd eksternal, mic clip on wireless, holder hp meja, cooling pad laptop, powerbank fast charging). Dilarang kosong.
-
-Kembalikan HANYA JSON valid dengan struktur persis seperti ini:
-{{
-  "series_title": "Judul Alami CTR Tinggi Maksimal 58 Karakter",
-  "hook": "Kalimat pembuka 3 detik pertama yang bikin penasaran",
-  "full_script": "Narasi lengkap 45-55 detik diawali hook, bahasa santai, ritmis, diakhiri pemicu komentar/loop.",
-  "caption": "Deskripsi SEO 2 kalimat kaya kata kunci + 5 hashtag relevan",
-  "seo_tags": ["tag seo 1", "tag seo 2", "tag seo 3", "tag seo 4", "tag seo 5", "tag seo 6", "tag seo 7", "tag seo 8"],
-  "video_keywords": ["english stock video keyword 1", "english stock video keyword 2", "english stock video keyword 3"],
-  "shopee_keyword": "2-3 kata kunci produk fisik Shopee",
-  "source_url": "{article['link']}"
-}}
-"""
+def generate_script(article, topic, ep):
+    prompt = build_prompt(article, topic)
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     last_error = None
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if api_key:
-        client = genai.Client(api_key=api_key)
-        models_to_try = get_available_flash_models(client)
-        print(f"Daftar model Gemini yang akan dicoba: {models_to_try}")
-        retry_delays = [5, 15]
-        for model_name in models_to_try:
-            for attempt, delay in enumerate(retry_delays):
-                try:
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(response_mime_type="application/json"),
-                    )
-                    data = json.loads(response.text)
-                    return normalize_output(data, article, episode_num, f"Gemini {model_name}")
-                except Exception as e:
-                    last_error = e
-                    err_str = str(e)
-                    print(f"Model {model_name} percobaan {attempt + 1} gagal: {err_str[:160]}")
-                    if any(code in err_str for code in ("403", "PERMISSION_DENIED", "404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
-                        break
-                    time.sleep(delay)
 
-    if os.environ.get("GROQ_API_KEY", "").strip():
+    if gemini_key:
+        try:
+            print("Mencoba generate skrip via Gemini API...")
+            result = call_gemini_api(prompt, gemini_key)
+            print("Berhasil memakai Gemini API.")
+            return result
+        except Exception as e:
+            last_error = e
+            print(f"Beralih ke fallback Groq karena: {e}")
+
+    if groq_key:
         try:
             print("Mencoba fallback ke Groq API (llama-3.3-70b-versatile)...")
-            res = generate_with_groq(prompt, article, episode_num)
-            if res:
-                return res
+            result = call_groq_api(prompt, groq_key)
+            print("Berhasil memakai Groq API.")
+            return result
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")[:250]
+            last_error = f"Groq HTTP {e.code}: {body}"
+            print(last_error)
         except Exception as e:
             last_error = e
             print(f"Fallback Groq gagal: {e}")
 
     raise RuntimeError(f"Semua model AI gagal merespons. Error terakhir: {last_error}")
 
-if __name__ == "__main__":
-    topic = sys.argv[1] if len(sys.argv) > 1 else "tech"
-    history = load_history()
-    article = fetch_latest_article(topic, history)
-    if not article:
-        raise RuntimeError(f"Tidak ada artikel maupun repository baru ditemukan untuk topik: {topic}")
+# ==========================================
+# MAIN PIPELINE
+# ==========================================
+def main():
+    topic = sys.argv[1].lower().strip() if len(sys.argv) > 1 else "ai"
+    if topic not in ("tech", "ai"):
+        topic = "ai"
 
-    ep = peek_next_episode(topic)
-    script_data = generate_script(article, topic, ep)
-    with open("script.json", "w", encoding="utf-8") as f:
-        json.dump(script_data, f, ensure_ascii=False, indent=2)
-    commit_episode(topic, ep)
-    save_history(article["link"])
-    print(f"Berhasil membuat naskah: {script_data['series_title']}")
+    history = load_history()
+    article = pick_best_source(topic, history)
+    ep = get_and_increment_counter(topic)
+
+    print(f"Sumber terpilih [{topic.upper()} #{ep}]: {article['title']}")
+    ai_data = generate_script(article, topic, ep)
+
+    shopee_kw = ai_data.get("shopee_keyword", "gadget unik")
+    shopee_link = build_shopee_affiliate_link(shopee_kw)
+
+    final_payload = {
+        "topic": topic,
+        "episode": ep,
+        "source_title": article["title"],
+        "source_url": article["url"],
+        "source_type": article["source_type"],
+        "title": ai_data.get("title", article["title"][:68]),
+        "hook": ai_data.get("hook", ""),
+        "script": ai_data.get("script", ""),
+        "visual_keywords": ai_data.get("visual_keywords", ["artificial intelligence", "technology"]),
+        "shopee_keyword": shopee_kw,
+        "shopee_link": shopee_link,
+        "shopee_cta": ai_data.get("shopee_cta", "Cek rekomendasi gadget pilihan di sini:"),
+        "tags": ai_data.get("tags", ["ai", "teknologi", "shorts"])
+    }
+
+    with open(OUTPUT_SCRIPT_FILE, "w", encoding="utf-8") as f:
+        json.dump(final_payload, f, indent=2, ensure_ascii=False)
+
+    save_history(article["url"])
+    print(f"Skrip berhasil disimpan ke {OUTPUT_SCRIPT_FILE}: {final_payload['title']}")
+
+if __name__ == "__main__":
+    main()
