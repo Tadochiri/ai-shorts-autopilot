@@ -2,7 +2,6 @@ import os
 import sys
 import json
 import re
-import time
 import random
 import urllib.request
 import urllib.parse
@@ -10,9 +9,6 @@ import urllib.error
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 
-# ==========================================
-# KONFIGURASI UTAMA & AFFILIATE
-# ==========================================
 SHOPEE_AFFILIATE_ID = "11306282099"
 SHOPEE_FALLBACK_LINK = "https://s.shopee.co.id/7KybqAzX0C"
 
@@ -25,7 +21,6 @@ RSS_FEEDS = {
         "https://www.scmp.com/rss/320663/feed",
         "https://technode.com/feed/",
         "https://pandaily.com/feed/",
-        "https://36kr.com/feed",
         "https://news.google.com/rss/search?q=China+tech+AI+robotics+when:2d&hl=en-US&gl=US&ceid=US:en"
     ],
     "ai": [
@@ -36,9 +31,6 @@ RSS_FEEDS = {
     ]
 }
 
-# ==========================================
-# HELPER FILE & STATE
-# ==========================================
 def load_history():
     if not os.path.exists(HISTORY_FILE):
         return set()
@@ -71,9 +63,6 @@ def build_shopee_affiliate_link(keyword):
     encoded_target = urllib.parse.quote(target_url, safe="")
     return f"https://s.shopee.co.id/an_redir?origin_link={encoded_target}&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=shorts_auto"
 
-# ==========================================
-# PENGAMBIL BERITA RSS & GITHUB TRENDING REPO
-# ==========================================
 def fetch_rss_articles(topic, history):
     articles = []
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["ai"])
@@ -157,9 +146,6 @@ def pick_best_source(topic, history):
         raise RuntimeError("Tidak ada artikel berita atau repository GitHub baru yang belum pernah dipakai.")
     return candidates[0]
 
-# ==========================================
-# PEMANGGIL AI (GEMINI AUTO-DISCOVERY + GROQ)
-# ==========================================
 def build_prompt(article, topic):
     angle = "teknologi China terbaru" if topic == "tech" else "perkembangan AI & tool open-source GitHub"
     return f"""Kamu adalah penulis skrip YouTube Shorts / Reels / TikTok viral berbahasa Indonesia tentang {angle}.
@@ -199,17 +185,16 @@ def call_gemini_api(prompt, gemini_key):
     if not gemini_key:
         raise RuntimeError("GEMINI_API_KEY kosong.")
 
-    # Deteksi tipe key: Vertex Express (AQ....) vs Google AI Studio (AIza...)
     if gemini_key.startswith("AQ."):
         models = ["gemini-2.5-flash", "gemini-2.0-flash"]
-        base_urls = [
-            "[https://aiplatform.googleapis.com/v1/publishers/google/models/](https://aiplatform.googleapis.com/v1/publishers/google/models/){model}:generateContent?key={key}",
-            "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={key}"
+        hosts = [
+            "[aiplatform.googleapis.com/v1/publishers/google/models](https://aiplatform.googleapis.com/v1/publishers/google/models)",
+            "[generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
         ]
     else:
         models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
-        base_urls = [
-            "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){model}:generateContent?key={key}"
+        hosts = [
+            "[generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
         ]
 
     payload = json.dumps({
@@ -218,9 +203,9 @@ def call_gemini_api(prompt, gemini_key):
     }).encode("utf-8")
 
     last_err = None
-    for url_tpl in base_urls:
+    for host in hosts:
         for model in models:
-            url = url_tpl.format(model=model, key=urllib.parse.quote(gemini_key, safe=""))
+            url = "https://" + host + f"/{model}:generateContent?key=" + urllib.parse.quote(gemini_key, safe="")
             try:
                 req = urllib.request.Request(
                     url,
@@ -247,7 +232,7 @@ def call_groq_api(prompt, groq_key):
     if not groq_key:
         raise RuntimeError("GROQ_API_KEY kosong.")
 
-    url = "[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
+    url = "https://" + "[api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
     payload = json.dumps({
         "model": "llama-3.3-70b-versatile",
         "messages": [
@@ -306,9 +291,6 @@ def generate_script(article, topic, ep):
 
     raise RuntimeError(f"Semua model AI gagal merespons. Error terakhir: {last_error}")
 
-# ==========================================
-# MAIN PIPELINE
-# ==========================================
 def main():
     topic = sys.argv[1].lower().strip() if len(sys.argv) > 1 else "ai"
     if topic not in ("tech", "ai"):
