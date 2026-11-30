@@ -10,7 +10,7 @@ import requests
 import edge_tts
 
 VOICE = "id-ID-GadisNeural"
-USER_AGENT = "AIShortsBot/1.0 (https://github.com/Tadochiri/ai-shorts-autopilot; contact@example.com)"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 def sec_to_srt_time(sec):
     h = int(sec // 3600)
@@ -86,7 +86,7 @@ def image_to_ken_burns_clip(img_path, out_clip, motion_idx=0):
     zp = motions[motion_idx % len(motions)]
     vf_zoom = (
         f"scale=2160:3840:flags=lanczos:force_original_aspect_ratio=increase,crop=2160:3840,"
-        f"{zp},eq=brightness=-0.04:contrast=1.08:saturation=1.12,unsharp=5:5:0.8:3:3:0.4"
+        f"{zp},eq=brightness=-0.05:contrast=1.08:saturation=1.12,unsharp=5:5:0.8:3:3:0.4"
     )
     cmd = [
         "ffmpeg", "-y", "-loop", "1", "-i", img_path,
@@ -101,41 +101,44 @@ def download_image_file(url, save_path):
     try:
         res = requests.get(url, timeout=15, headers={"User-Agent": USER_AGENT})
         ctype = res.headers.get("Content-Type", "").lower()
-        if res.status_code == 200 and ("image/jpeg" in ctype or "image/png" in ctype or "image/webp" in ctype) and len(res.content) > 15000:
+        if res.status_code == 200 and ctype.startswith("image/") and "svg" not in ctype and len(res.content) > 12000:
             with open(save_path, "wb") as f:
                 f.write(res.content)
             return True
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"Skip download gambar {url[:60]}: {e}")
     return False
 
 def fetch_wikimedia_images(keywords, max_images=5):
     image_urls = []
-    search_terms = list(keywords[:4]) + ["artificial intelligence server", "semiconductor microchip", "robotics laboratory"]
+    search_terms = list(keywords[:4]) + ["technology", "computer server", "microchip", "robotics", "smartphone"]
     for kw in search_terms:
         if len(image_urls) >= max_images:
             break
-        q = urllib.parse.quote(f"{kw} filetype:bitmap")
+        q = urllib.parse.quote(kw)
         api_url = (
             f"https://commons.wikimedia.org/w/api.php?action=query&generator=search"
-            f"&gsrsearch={q}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|size&iiurlwidth=1400&format=json"
+            f"&gsrsearch={q}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1280&format=json"
         )
         try:
             r = requests.get(api_url, timeout=15, headers={"User-Agent": USER_AGENT})
             if r.status_code != 200:
+                print(f"Wikimedia status {r.status_code} untuk '{kw}'")
                 continue
             pages = r.json().get("query", {}).get("pages", {})
             for p in pages.values():
                 info = (p.get("imageinfo") or [{}])[0]
+                mime = info.get("mime", "").lower()
                 w = info.get("width", 0)
                 h = info.get("height", 0)
-                thumb = info.get("thumburl") or info.get("url", "")
-                if w >= 800 and h >= 600 and thumb.lower().endswith((".jpg", ".jpeg", ".png")) and thumb not in image_urls:
-                    image_urls.append(thumb)
+                img_url = info.get("thumburl") or info.get("url", "")
+                if mime in ("image/jpeg", "image/png", "image/webp") and w >= 640 and h >= 480 and img_url and img_url not in image_urls:
+                    image_urls.append(img_url)
                     if len(image_urls) >= max_images:
                         break
         except Exception as e:
             print(f"Skip Wikimedia query '{kw}': {e}")
+    print(f"Total foto Wikimedia ditemukan: {len(image_urls)}")
     return image_urls
 
 def generate_clean_gradient_clip(out_clip="trim_clean_bg.mp4"):
@@ -154,10 +157,10 @@ def build_visual_clips(article_img_url, keywords):
     trimmed_files = []
     clip_idx = 0
 
-    if article_img_url and download_image_file(article_img_url, "raw_art.jpg"):
+    if article_img_url and download_image_file(article_img_url, "raw_art.img"):
         try:
             out_c = f"trim_{clip_idx}.mp4"
-            image_to_ken_burns_clip("raw_art.jpg", out_c, clip_idx)
+            image_to_ken_burns_clip("raw_art.img", out_c, clip_idx)
             trimmed_files.append(out_c)
             clip_idx += 1
         except Exception as e:
@@ -166,7 +169,7 @@ def build_visual_clips(article_img_url, keywords):
     wiki_urls = fetch_wikimedia_images(keywords, max_images=5)
     random.shuffle(wiki_urls)
     for w_url in wiki_urls:
-        raw_path = f"raw_wiki_{clip_idx}.jpg"
+        raw_path = f"raw_wiki_{clip_idx}.img"
         if download_image_file(w_url, raw_path):
             try:
                 out_c = f"trim_{clip_idx}.mp4"
