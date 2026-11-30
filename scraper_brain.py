@@ -68,6 +68,25 @@ def build_shopee_affiliate_link(keyword):
     encoded_target = urllib.parse.quote(target_url, safe="")
     return f"https://s.shopee.co.id/an_redir?origin_link={encoded_target}&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=shorts_auto"
 
+def extract_og_image(article_url):
+    try:
+        req = urllib.request.Request(
+            clean_url(article_url),
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")[:60000]
+        m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.I)
+        if not m:
+            m = re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html, re.I)
+        if m:
+            img = m.group(1).strip()
+            if img.startswith("http"):
+                return img
+    except Exception:
+        pass
+    return ""
+
 def fetch_rss_articles(topic, history):
     articles = []
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["ai"])
@@ -172,7 +191,7 @@ ATURAN WAJIB:
   "title": "Judul YouTube CTR tinggi maksimal 68 karakter",
   "hook": "Kalimat pembuka 1 kalimat tajam",
   "full_script": "Narasi lengkap voiceover 75-95 kata mengalir alami tanpa simbol aneh, tanda kutip ganda, atau emoji",
-  "visual_keywords": ["keyword inggris 1", "keyword inggris 2", "keyword inggris 3", "keyword inggris 4"],
+  "video_keywords": ["keyword inggris 1", "keyword inggris 2", "keyword inggris 3", "keyword inggris 4"],
   "shopee_keyword": "kata kunci produk gadget relevan di shopee",
   "shopee_cta": "Kalimat ajakan singkat 1 baris untuk cek gadget di komentar",
   "tags": ["ai", "teknologi", "shorts", "beritaai", "gadget"]
@@ -350,9 +369,10 @@ def main():
     ai_data = generate_script(article, topic, ep)
 
     narration = (ai_data.get("full_script") or ai_data.get("script") or "").strip()
-    visual_kws = ai_data.get("visual_keywords") or ai_data.get("keywords") or ["artificial intelligence", "technology"]
+    vid_kws = ai_data.get("video_keywords") or ai_data.get("visual_keywords") or ai_data.get("keywords") or ["artificial intelligence", "technology"]
     shopee_kw = ai_data.get("shopee_keyword", "gadget unik")
     shopee_link = build_shopee_affiliate_link(shopee_kw)
+    og_img = extract_og_image(article["url"])
 
     final_payload = {
         "topic": topic,
@@ -360,12 +380,14 @@ def main():
         "source_title": article["title"],
         "source_url": article["url"],
         "source_type": article["source_type"],
+        "image_url": og_img,
         "title": ai_data.get("title", article["title"][:68]),
         "hook": ai_data.get("hook", ""),
         "full_script": narration,
         "script": narration,
-        "visual_keywords": visual_kws,
-        "keywords": visual_kws,
+        "video_keywords": vid_kws,
+        "visual_keywords": vid_kws,
+        "keywords": vid_kws,
         "shopee_keyword": shopee_kw,
         "shopee_link": shopee_link,
         "shopee_cta": ai_data.get("shopee_cta", "Cek rekomendasi gadget pilihan di sini:"),
