@@ -10,7 +10,8 @@ import requests
 import edge_tts
 
 VOICE = "id-ID-GadisNeural"
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+WIKI_USER_AGENT = "AIShortsAutopilot/1.0 (https://github.com/Tadochiri/ai-shorts-autopilot; admin@aislopgenz.local)"
+BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 def sec_to_srt_time(sec):
     h = int(sec // 3600)
@@ -98,10 +99,11 @@ def image_to_ken_burns_clip(img_path, out_clip, motion_idx=0):
 def download_image_file(url, save_path):
     if not url or not url.startswith("http"):
         return False
+    ua = WIKI_USER_AGENT if ("wikimedia.org" in url or "wikipedia.org" in url) else BROWSER_USER_AGENT
     try:
-        res = requests.get(url, timeout=15, headers={"User-Agent": USER_AGENT})
+        res = requests.get(url, timeout=15, headers={"User-Agent": ua})
         ctype = res.headers.get("Content-Type", "").lower()
-        if res.status_code == 200 and ctype.startswith("image/") and "svg" not in ctype and len(res.content) > 12000:
+        if res.status_code == 200 and ctype.startswith("image/") and "svg" not in ctype and len(res.content) > 10000:
             with open(save_path, "wb") as f:
                 f.write(res.content)
             return True
@@ -109,9 +111,33 @@ def download_image_file(url, save_path):
         print(f"Skip download gambar {url[:60]}: {e}")
     return False
 
+def fetch_openverse_images(keywords, max_images=5):
+    image_urls = []
+    search_terms = list(keywords[:3]) + ["artificial intelligence", "microchip", "technology"]
+    for kw in search_terms:
+        if len(image_urls) >= max_images:
+            break
+        q = urllib.parse.quote(kw)
+        api_url = f"https://api.openverse.org/v1/images/?q={q}&page_size=6&mature=false"
+        try:
+            r = requests.get(api_url, timeout=15, headers={"User-Agent": WIKI_USER_AGENT})
+            if r.status_code != 200:
+                continue
+            for item in r.json().get("results", []):
+                img_url = item.get("url", "")
+                w = item.get("width") or 0
+                if img_url.startswith("http") and w >= 700 and img_url not in image_urls:
+                    image_urls.append(img_url)
+                    if len(image_urls) >= max_images:
+                        break
+        except Exception as e:
+            print(f"Skip Openverse '{kw}': {e}")
+    print(f"Openverse images ditemukan: {len(image_urls)}")
+    return image_urls
+
 def fetch_wikimedia_images(keywords, max_images=5):
     image_urls = []
-    search_terms = list(keywords[:4]) + ["technology", "computer server", "microchip", "robotics", "smartphone"]
+    search_terms = list(keywords[:4]) + ["Semiconductor", "Supercomputer", "Robotics", "Artificial intelligence"]
     for kw in search_terms:
         if len(image_urls) >= max_images:
             break
@@ -121,9 +147,9 @@ def fetch_wikimedia_images(keywords, max_images=5):
             f"&gsrsearch={q}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1280&format=json"
         )
         try:
-            r = requests.get(api_url, timeout=15, headers={"User-Agent": USER_AGENT})
+            r = requests.get(api_url, timeout=15, headers={"User-Agent": WIKI_USER_AGENT})
             if r.status_code != 200:
-                print(f"Wikimedia status {r.status_code} untuk '{kw}'")
+                print(f"Wikimedia status {r.status_code}")
                 continue
             pages = r.json().get("query", {}).get("pages", {})
             for p in pages.values():
@@ -138,7 +164,7 @@ def fetch_wikimedia_images(keywords, max_images=5):
                         break
         except Exception as e:
             print(f"Skip Wikimedia query '{kw}': {e}")
-    print(f"Total foto Wikimedia ditemukan: {len(image_urls)}")
+    print(f"Wikimedia images ditemukan: {len(image_urls)}")
     return image_urls
 
 def generate_clean_gradient_clip(out_clip="trim_clean_bg.mp4"):
@@ -166,18 +192,23 @@ def build_visual_clips(article_img_url, keywords):
         except Exception as e:
             print(f"Skip gambar artikel utama: {e}")
 
-    wiki_urls = fetch_wikimedia_images(keywords, max_images=5)
-    random.shuffle(wiki_urls)
-    for w_url in wiki_urls:
-        raw_path = f"raw_wiki_{clip_idx}.img"
-        if download_image_file(w_url, raw_path):
+    candidate_urls = fetch_wikimedia_images(keywords, max_images=5)
+    if len(candidate_urls) < 3:
+        candidate_urls.extend(fetch_openverse_images(keywords, max_images=5))
+
+    random.shuffle(candidate_urls)
+    for img_url in candidate_urls:
+        if len(trimmed_files) >= 5:
+            break
+        raw_path = f"raw_img_{clip_idx}.img"
+        if download_image_file(img_url, raw_path):
             try:
                 out_c = f"trim_{clip_idx}.mp4"
                 image_to_ken_burns_clip(raw_path, out_c, clip_idx)
                 trimmed_files.append(out_c)
                 clip_idx += 1
             except Exception as e:
-                print(f"Skip gambar Wikimedia {clip_idx}: {e}")
+                print(f"Skip konversi gambar {clip_idx}: {e}")
 
     if not trimmed_files:
         print("Menggunakan background gradasi gelap bersih...")
@@ -228,7 +259,7 @@ if __name__ == "__main__":
     print("1. Membuat voiceover wanita ceria & subtitle dinamis...")
     asyncio.run(generate_full_voice_and_subs(data["full_script"]))
 
-    print("2. Mengunduh foto HD Wikimedia Commons & membuat animasi Ken Burns...")
+    print("2. Mengunduh foto HD Wikimedia & Openverse lalu membuat animasi Ken Burns...")
     keywords = data.get("video_keywords") or ["artificial intelligence", "technology"]
     clips = build_visual_clips(data.get("image_url", ""), keywords)
 
