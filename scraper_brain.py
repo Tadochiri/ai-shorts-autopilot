@@ -167,11 +167,11 @@ ATURAN WAJIB:
 2. Bahasa Indonesia lugas, padat, informatif, mudah dipahami penonton umum.
 3. Judul YouTube wajib memancing klik (high CTR), mengandung kata kunci SEO, maksimal 68 karakter, DILARANG memakai nomor seri kurung siku seperti [Ep. 1] atau #1.
 4. Sertakan kata kunci produk fisik relevan yang dijual di Shopee Indonesia (contoh: "mini pc", "webcam hd", "microphone clip on", "keyboard mechanical", "powerbank fast charging") untuk rekomendasi gadget di komentar.
-5. Output HANYA JSON valid tanpa markdown ```json atau teks tambahan apa pun dengan struktur persis berikut:
+5. Output HANYA JSON valid dengan struktur persis berikut:
 {{
   "title": "Judul YouTube CTR tinggi maksimal 68 karakter",
   "hook": "Kalimat pembuka 1 kalimat tajam",
-  "script": "Narasi lengkap voiceover 75-95 kata mengalir alami tanpa simbol aneh atau emoji",
+  "full_script": "Narasi lengkap voiceover 75-95 kata mengalir alami tanpa simbol aneh, tanda kutip ganda, atau emoji",
   "visual_keywords": ["keyword inggris 1", "keyword inggris 2", "keyword inggris 3", "keyword inggris 4"],
   "shopee_keyword": "kata kunci produk gadget relevan di shopee",
   "shopee_cta": "Kalimat ajakan singkat 1 baris untuk cek gadget di komentar",
@@ -189,7 +189,7 @@ def extract_json_object(raw_text):
     return json.loads(cleaned)
 
 def https_request_json(hostname, method, path, headers, payload_dict=None):
-    conn = http.client.HTTPSConnection(hostname, timeout=25)
+    conn = http.client.HTTPSConnection(hostname, timeout=45)
     body = json.dumps(payload_dict).encode("utf-8") if payload_dict is not None else None
     conn.request(method, path, body=body, headers=headers)
     resp = conn.getresponse()
@@ -202,11 +202,11 @@ def https_request_json(hostname, method, path, headers, payload_dict=None):
 
 def discover_gemini_models(encoded_key):
     default_models = [
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
         "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite"
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash"
     ]
     try:
         data = https_request_json(
@@ -219,7 +219,7 @@ def discover_gemini_models(encoded_key):
         for m in data.get("models", []):
             methods = m.get("supportedGenerationMethods", [])
             name = m.get("name", "").replace("models/", "")
-            if "generateContent" in methods and "flash" in name and "embedding" not in name:
+            if "generateContent" in methods and "flash" in name and not any(x in name for x in ("embedding", "tts", "image")):
                 discovered.append(name)
         if discovered:
             prioritized = [m for m in default_models if m in discovered]
@@ -239,7 +239,11 @@ def call_gemini_api(prompt, gemini_key):
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900}
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 2048,
+            "responseMimeType": "application/json"
+        }
     }
 
     last_err = None
@@ -293,7 +297,7 @@ def call_groq_api(prompt, groq_key):
                 {"role": "user", "content": prompt}
             ],
             "temperature": 0.7,
-            "max_tokens": 900,
+            "max_tokens": 1500,
             "response_format": {"type": "json_object"}
         }
         try:
@@ -345,6 +349,8 @@ def main():
     print(f"Sumber terpilih [{topic.upper()} #{ep}]: {article['title']}")
     ai_data = generate_script(article, topic, ep)
 
+    narration = (ai_data.get("full_script") or ai_data.get("script") or "").strip()
+    visual_kws = ai_data.get("visual_keywords") or ai_data.get("keywords") or ["artificial intelligence", "technology"]
     shopee_kw = ai_data.get("shopee_keyword", "gadget unik")
     shopee_link = build_shopee_affiliate_link(shopee_kw)
 
@@ -356,8 +362,10 @@ def main():
         "source_type": article["source_type"],
         "title": ai_data.get("title", article["title"][:68]),
         "hook": ai_data.get("hook", ""),
-        "script": ai_data.get("script", ""),
-        "visual_keywords": ai_data.get("visual_keywords", ["artificial intelligence", "technology"]),
+        "full_script": narration,
+        "script": narration,
+        "visual_keywords": visual_kws,
+        "keywords": visual_kws,
         "shopee_keyword": shopee_kw,
         "shopee_link": shopee_link,
         "shopee_cta": ai_data.get("shopee_cta", "Cek rekomendasi gadget pilihan di sini:"),
