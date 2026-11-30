@@ -46,10 +46,10 @@ def post_first_comment(youtube, video_id, comment_text):
             }
         }
         youtube.commentThreads().insert(part="snippet", body=body).execute()
-        print("Berhasil memposting komentar pertama berisi link sumber & Shopee Affiliate!")
+        print("Berhasil memposting komentar pertama berisi sumber & info gadget!")
         return True
     except Exception as e:
-        print(f"Gagal memposting komentar otomatis (perlu re-auth scope youtube.force-ssl): {e}")
+        print(f"Gagal memposting komentar otomatis: {e}")
         return False
 
 def upload_video(file_path, title, clean_description, comment_text, tags=None, category_id="28", privacy_status="public"):
@@ -59,7 +59,7 @@ def upload_video(file_path, title, clean_description, comment_text, tags=None, c
     default_tags = ["teknologi", "ai", "shorts", "gadget", "open source", "aplikasi ringan"]
     final_tags = []
     for t in (tags or []) + default_tags:
-        clean_t = str(t).strip()
+        clean_t = str(t).strip().lstrip("#")
         if clean_t and clean_t.lower() not in [x.lower() for x in final_tags]:
             final_tags.append(clean_t)
 
@@ -101,7 +101,7 @@ def upload_video(file_path, title, clean_description, comment_text, tags=None, c
                 },
             },
         ).execute()
-        print("Link sumber & affiliate ditambahkan ke deskripsi sebagai fallback.")
+        print("Info sumber & gadget ditambahkan ke deskripsi sebagai fallback.")
 
     return video_id
 
@@ -109,27 +109,43 @@ if __name__ == "__main__":
     with open("script.json", "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    title = data.get("series_title", data.get("hook", "Tech & AI Update"))
+    title = (data.get("title") or data.get("series_title") or data.get("hook") or "Tech & AI Update").strip()
     keyword = (data.get("shopee_keyword") or "").strip()
-    seo_tags = data.get("seo_tags", [])
+    seo_tags = data.get("tags") or data.get("seo_tags") or []
     source_url = (data.get("source_url") or "").strip()
+    source_title = (data.get("source_title") or "").strip()
+    hashtags = data.get("hashtags") or ["#AI", "#Teknologi", "#Shorts", "#BeritaTeknologi", "#Inovasi"]
+    hashtag_str = " ".join([h if h.startswith("#") else f"#{h}" for h in hashtags[:6]])
 
     if keyword:
         encoded_kw = urllib.parse.quote(keyword)
         target_url = urllib.parse.quote(f"https://shopee.co.id/search?keyword={encoded_kw}", safe="")
         aff_link = (
-            f"https://s.shopee.co.id/an_redir?origin_link={target_url}"
-            f"&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=ytshorts"
+            data.get("shopee_link")
+            or f"https://s.shopee.co.id/an_redir?origin_link={target_url}&affiliate_id={SHOPEE_AFFILIATE_ID}&sub_id=ytshorts"
         )
-        affiliate_line = f"Rekomendasi alat/gadget terkait ({keyword}):\n{aff_link}"
+        affiliate_line = (
+            f"Rekomendasi gadget terkait ({keyword}) — cek klik langsung di link Bio Profil @aislopgenz "
+            f"atau salin tautan berikut:\n{aff_link}"
+        )
     else:
-        affiliate_line = f"Promo gadget & perlengkapan setup:\n{FALLBACK_SHOPEE_LINK}"
+        affiliate_line = f"Rekomendasi gadget pilihan — cek klik langsung di Bio Profil @aislopgenz:\n{FALLBACK_SHOPEE_LINK}"
+
+    clean_desc = (data.get("description") or data.get("caption") or "").strip()
+    if not clean_desc:
+        narration = (data.get("full_script") or data.get("script") or "").strip()
+        clean_desc = (
+            f"{narration}\n\n"
+            f"Sumber: {source_title}\n"
+            f"{affiliate_line}\n\n"
+            f"Subscribe untuk update AI & Teknologi terbaru setiap hari!\n\n"
+            f"{hashtag_str}"
+        )
 
     comment_parts = []
     if source_url:
-        comment_parts.append(f"Cek langsung sumber berita / repository terkait di sini:\n{source_url}")
+        comment_parts.append(f"Sumber artikel / repository:\n{source_url}")
     comment_parts.append(affiliate_line)
     comment_text = "\n\n".join(comment_parts)
 
-    clean_desc = data.get("caption", "")
     upload_video("final_output.mp4", title, clean_desc, comment_text, tags=seo_tags)
