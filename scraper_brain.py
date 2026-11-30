@@ -191,10 +191,12 @@ ATURAN WAJIB:
   "title": "Judul YouTube CTR tinggi maksimal 68 karakter",
   "hook": "Kalimat pembuka 1 kalimat tajam",
   "full_script": "Narasi lengkap voiceover 75-95 kata mengalir alami tanpa simbol aneh, tanda kutip ganda, atau emoji",
+  "description_summary": "Ringkasan deskripsi YouTube 2-3 kalimat menarik dengan kata kunci SEO",
   "video_keywords": ["keyword inggris 1", "keyword inggris 2", "keyword inggris 3", "keyword inggris 4"],
   "shopee_keyword": "kata kunci produk gadget relevan di shopee",
   "shopee_cta": "Kalimat ajakan singkat 1 baris untuk cek gadget di komentar",
-  "tags": ["ai", "teknologi", "shorts", "beritaai", "gadget"]
+  "hashtags": ["#AI", "#Teknologi", "#Shorts", "#BeritaTeknologi", "#Inovasi"],
+  "tags": ["ai", "teknologi", "shorts", "beritaai", "gadget", "inovasi"]
 }}"""
 
 def extract_json_object(raw_text):
@@ -374,6 +376,19 @@ def main():
     shopee_link = build_shopee_affiliate_link(shopee_kw)
     og_img = extract_og_image(article["url"])
 
+    raw_hashtags = ai_data.get("hashtags") or ["#AI", "#Teknologi", "#Shorts", "#BeritaTeknologi", "#Inovasi"]
+    clean_hashtags = [h if h.startswith("#") else f"#{h}" for h in raw_hashtags]
+    hashtag_line = " ".join(clean_hashtags[:6])
+
+    desc_summary = (ai_data.get("description_summary") or narration[:220]).strip()
+    full_description = (
+        f"{desc_summary}\n\n"
+        f"Sumber Berita: {article['title']}\n"
+        f"Rekomendasi Gadget Pilihan ({shopee_kw}): {shopee_link}\n\n"
+        f"Jangan lupa Subscribe untuk update AI & Teknologi terbaru setiap hari!\n\n"
+        f"{hashtag_line}"
+    )
+
     final_payload = {
         "topic": topic,
         "episode": ep,
@@ -385,13 +400,15 @@ def main():
         "hook": ai_data.get("hook", ""),
         "full_script": narration,
         "script": narration,
+        "description": full_description,
+        "hashtags": clean_hashtags,
         "video_keywords": vid_kws,
         "visual_keywords": vid_kws,
         "keywords": vid_kws,
         "shopee_keyword": shopee_kw,
         "shopee_link": shopee_link,
         "shopee_cta": ai_data.get("shopee_cta", "Cek rekomendasi gadget pilihan di sini:"),
-        "tags": ai_data.get("tags", ["ai", "teknologi", "shorts"])
+        "tags": ai_data.get("tags", ["ai", "teknologi", "shorts", "beritaai", "gadget"])
     }
 
     with open(OUTPUT_SCRIPT_FILE, "w", encoding="utf-8") as f:
