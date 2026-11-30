@@ -2,17 +2,15 @@ import os
 import re
 import json
 import math
+import random
 import asyncio
 import subprocess
+import urllib.parse
 import requests
 import edge_tts
-from dotenv import load_dotenv
-
-load_dotenv()
-PIXABAY_API_KEY = (os.getenv("PIXABAY_API_KEY") or "").strip()
-PEXELS_API_KEY = (os.getenv("PEXELS_API_KEY") or "").strip()
 
 VOICE = "id-ID-GadisNeural"
+USER_AGENT = "AIShortsBot/1.0 (https://github.com/Tadochiri/ai-shorts-autopilot; contact@example.com)"
 
 def sec_to_srt_time(sec):
     h = int(sec // 3600)
@@ -78,137 +76,115 @@ async def generate_full_voice_and_subs(text, audio_out="voice.mp3", sub_out="sub
     with open(sub_out, "w", encoding="utf-8") as f:
         f.write("\n\n".join(srt_entries) + "\n")
 
-def create_ken_burns_clip(image_url, out_clip="trim_article.mp4"):
-    if not image_url:
-        return None
-    try:
-        res = requests.get(image_url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
-        if res.status_code != 200 or not res.headers.get("Content-Type", "").startswith("image/"):
-            return None
-        with open("article_img.jpg", "wb") as f:
-            f.write(res.content)
-
-        vf_zoom = (
-            "scale=2160:3840:flags=lanczos:force_original_aspect_ratio=increase,crop=2160:3840,"
-            "zoompan=z='min(zoom+0.0015,1.25)':d=120:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
-            "eq=brightness=-0.04:contrast=1.08:saturation=1.1,unsharp=5:5:0.8:3:3:0.4"
-        )
-        cmd = [
-            "ffmpeg", "-y", "-loop", "1", "-i", "article_img.jpg",
-            "-vf", vf_zoom, "-t", "4", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out_clip
-        ]
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-        return out_clip
-    except Exception:
-        return None
-
-def safe_get_json(url, headers=None):
-    try:
-        r = requests.get(url, headers=headers or {"User-Agent": "Mozilla/5.0"}, timeout=15)
-        if r.status_code != 200:
-            print(f"API status {r.status_code}: {r.text[:120]}")
-            return None
-        return r.json()
-    except Exception as e:
-        print(f"Gagal membaca respons JSON API: {e}")
-        return None
-
-def download_pixabay_videos(keywords):
-    if not PIXABAY_API_KEY:
-        print("PIXABAY_API_KEY kosong, melewati Pixabay...")
-        return []
-    video_files = []
-    for idx, kw in enumerate(keywords[:4]):
-        url = f"https://pixabay.com/api/videos/?key={PIXABAY_API_KEY}&q={requests.utils.quote(kw)}&orientation=vertical&per_page=3"
-        data = safe_get_json(url)
-        if not data:
-            break
-        hits = data.get("hits", [])
-        if not hits:
-            url_fb = f"https://pixabay.com/api/videos/?key={PIXABAY_API_KEY}&q=technology&orientation=vertical&per_page=3"
-            fb_data = safe_get_json(url_fb)
-            hits = fb_data.get("hits", []) if fb_data else []
-        if hits:
-            try:
-                vids = hits[0]["videos"]
-                video_url = (vids.get("large") or vids.get("medium"))["url"]
-                fname = f"clip_pxb_{idx}.mp4"
-                vid_res = requests.get(video_url, timeout=35)
-                if vid_res.status_code == 200:
-                    with open(fname, "wb") as f:
-                        f.write(vid_res.content)
-                    video_files.append(fname)
-            except Exception as e:
-                print(f"Skip unduh klip Pixabay {idx}: {e}")
-    return video_files
-
-def download_pexels_videos(keywords):
-    if not PEXELS_API_KEY:
-        print("PEXELS_API_KEY kosong, melewati Pexels...")
-        return []
-    video_files = []
-    headers = {"Authorization": PEXELS_API_KEY, "User-Agent": "Mozilla/5.0"}
-    for idx, kw in enumerate(keywords[:4]):
-        url = f"https://api.pexels.com/videos/search?query={requests.utils.quote(kw)}&orientation=portrait&per_page=3"
-        data = safe_get_json(url, headers=headers)
-        if not data:
-            break
-        videos = data.get("videos", [])
-        if not videos:
-            url_fb = "https://api.pexels.com/videos/search?query=technology&orientation=portrait&per_page=3"
-            fb_data = safe_get_json(url_fb, headers=headers)
-            videos = fb_data.get("videos", []) if fb_data else []
-        if videos:
-            try:
-                files = videos[0].get("video_files", [])
-                fhd_files = [vf for vf in files if vf.get("width", 0) >= 1080]
-                hd_files = fhd_files or [vf for vf in files if vf.get("width", 0) >= 720] or files
-                video_url = hd_files[0]["link"]
-                fname = f"clip_pxl_{idx}.mp4"
-                vid_res = requests.get(video_url, timeout=35)
-                if vid_res.status_code == 200:
-                    with open(fname, "wb") as f:
-                        f.write(vid_res.content)
-                    video_files.append(fname)
-            except Exception as e:
-                print(f"Skip unduh klip Pexels {idx}: {e}")
-    return video_files
-
-def generate_fallback_bg_clip(out_clip="clip_fallback_bg.mp4"):
-    print("Membuat background visual teknologi HD cadangan dengan FFmpeg...")
-    vf = (
-        "geq=r='12+18*sin(2*PI*(X/400+T/4))':g='24+30*cos(2*PI*(Y/500-T/5))':b='58+45*sin(2*PI*((X+Y)/600+T/3))',"
-        "drawgrid=w=90:h=90:t=1:c=cyan@0.12"
+def image_to_ken_burns_clip(img_path, out_clip, motion_idx=0):
+    motions = [
+        "zoompan=z='min(zoom+0.0018,1.24)':d=120:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30",
+        "zoompan=z='if(lte(zoom,1.0),1.22,max(1.001,zoom-0.0018))':d=120:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30",
+        "zoompan=z='1.18':d=120:x='min(iw-iw/zoom,x+1.5)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30",
+        "zoompan=z='1.18':d=120:x='max(0,(iw-iw/zoom)-on*1.5)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30"
+    ]
+    zp = motions[motion_idx % len(motions)]
+    vf_zoom = (
+        f"scale=2160:3840:flags=lanczos:force_original_aspect_ratio=increase,crop=2160:3840,"
+        f"{zp},eq=brightness=-0.04:contrast=1.08:saturation=1.12,unsharp=5:5:0.8:3:3:0.4"
     )
     cmd = [
-        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#0B132B:s=1080x1920:r=30:d=5",
+        "ffmpeg", "-y", "-loop", "1", "-i", img_path,
+        "-vf", vf_zoom, "-t", "4", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out_clip
+    ]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    return out_clip
+
+def download_image_file(url, save_path):
+    if not url or not url.startswith("http"):
+        return False
+    try:
+        res = requests.get(url, timeout=15, headers={"User-Agent": USER_AGENT})
+        ctype = res.headers.get("Content-Type", "").lower()
+        if res.status_code == 200 and ("image/jpeg" in ctype or "image/png" in ctype or "image/webp" in ctype) and len(res.content) > 15000:
+            with open(save_path, "wb") as f:
+                f.write(res.content)
+            return True
+    except Exception:
+        pass
+    return False
+
+def fetch_wikimedia_images(keywords, max_images=5):
+    image_urls = []
+    search_terms = list(keywords[:4]) + ["artificial intelligence server", "semiconductor microchip", "robotics laboratory"]
+    for kw in search_terms:
+        if len(image_urls) >= max_images:
+            break
+        q = urllib.parse.quote(f"{kw} filetype:bitmap")
+        api_url = (
+            f"https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+            f"&gsrsearch={q}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|size&iiurlwidth=1400&format=json"
+        )
+        try:
+            r = requests.get(api_url, timeout=15, headers={"User-Agent": USER_AGENT})
+            if r.status_code != 200:
+                continue
+            pages = r.json().get("query", {}).get("pages", {})
+            for p in pages.values():
+                info = (p.get("imageinfo") or [{}])[0]
+                w = info.get("width", 0)
+                h = info.get("height", 0)
+                thumb = info.get("thumburl") or info.get("url", "")
+                if w >= 800 and h >= 600 and thumb.lower().endswith((".jpg", ".jpeg", ".png")) and thumb not in image_urls:
+                    image_urls.append(thumb)
+                    if len(image_urls) >= max_images:
+                        break
+        except Exception as e:
+            print(f"Skip Wikimedia query '{kw}': {e}")
+    return image_urls
+
+def generate_clean_gradient_clip(out_clip="trim_clean_bg.mp4"):
+    vf = (
+        "scale=1080:1920,format=yuv420p,"
+        "geq=lum='28+14*sin(2*PI*(X/900+T/6))+10*cos(2*PI*(Y/1200-T/7))':cb='148+12*sin(2*PI*(Y/1000+T/8))':cr='118-10*cos(2*PI*(X/1000-T/8))'"
+    )
+    cmd = [
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#0F172A:s=1080x1920:r=30:d=5",
         "-vf", vf, "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out_clip
     ]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    return [out_clip]
+    return out_clip
 
-def build_final_video(video_files, article_clip=None, audio_file="voice.mp3", sub_file="subs.srt", output_file="final_output.mp4"):
-    if not video_files and not article_clip:
-        video_files = generate_fallback_bg_clip()
-
-    audio_duration = get_media_duration(audio_file)
+def build_visual_clips(article_img_url, keywords):
     trimmed_files = []
-    total_video_dur = 0.0
+    clip_idx = 0
 
-    if article_clip and os.path.exists(article_clip):
-        trimmed_files.append(article_clip)
-        total_video_dur += get_media_duration(article_clip)
+    if article_img_url and download_image_file(article_img_url, "raw_art.jpg"):
+        try:
+            out_c = f"trim_{clip_idx}.mp4"
+            image_to_ken_burns_clip("raw_art.jpg", out_c, clip_idx)
+            trimmed_files.append(out_c)
+            clip_idx += 1
+        except Exception as e:
+            print(f"Skip gambar artikel utama: {e}")
 
-    for idx, vf in enumerate(video_files):
-        out_trim = f"trim_{idx}.mp4"
-        cmd_trim = [
-            "ffmpeg", "-y", "-i", vf, "-t", "3.5",
-            "-vf", "scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=-0.04:contrast=1.08:saturation=1.1,unsharp=5:5:0.8:3:3:0.4",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-an", out_trim
-        ]
-        subprocess.run(cmd_trim, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-        trimmed_files.append(out_trim)
-        total_video_dur += get_media_duration(out_trim)
+    wiki_urls = fetch_wikimedia_images(keywords, max_images=5)
+    random.shuffle(wiki_urls)
+    for w_url in wiki_urls:
+        raw_path = f"raw_wiki_{clip_idx}.jpg"
+        if download_image_file(w_url, raw_path):
+            try:
+                out_c = f"trim_{clip_idx}.mp4"
+                image_to_ken_burns_clip(raw_path, out_c, clip_idx)
+                trimmed_files.append(out_c)
+                clip_idx += 1
+            except Exception as e:
+                print(f"Skip gambar Wikimedia {clip_idx}: {e}")
+
+    if not trimmed_files:
+        print("Menggunakan background gradasi gelap bersih...")
+        trimmed_files.append(generate_clean_gradient_clip())
+
+    return trimmed_files
+
+def build_final_video(trimmed_files, audio_file="voice.mp3", sub_file="subs.srt", output_file="final_output.mp4"):
+    audio_duration = get_media_duration(audio_file)
+    total_video_dur = sum(get_media_duration(tf) for tf in trimmed_files)
 
     repeat_count = math.ceil((audio_duration + 2.0) / max(total_video_dur, 1.0))
     with open("concat.txt", "w", encoding="utf-8") as f:
@@ -239,7 +215,7 @@ def build_final_video(video_files, article_clip=None, audio_file="voice.mp3", su
 
 def cleanup_temp_files():
     for fname in os.listdir("."):
-        if fname.startswith(("clip_", "trim_", "voice_part_")) or fname in ("voice.mp3", "subs.srt", "concat.txt", "audio_concat.txt", "article_img.jpg"):
+        if fname.startswith(("raw_", "trim_", "voice_part_")) or fname in ("voice.mp3", "subs.srt", "concat.txt", "audio_concat.txt"):
             os.remove(fname)
 
 if __name__ == "__main__":
@@ -249,15 +225,11 @@ if __name__ == "__main__":
     print("1. Membuat voiceover wanita ceria & subtitle dinamis...")
     asyncio.run(generate_full_voice_and_subs(data["full_script"]))
 
-    print("2. Memproses gambar asli artikel (Ken Burns) & klip video HD...")
-    art_clip = create_ken_burns_clip(data.get("image_url", ""))
+    print("2. Mengunduh foto HD Wikimedia Commons & membuat animasi Ken Burns...")
     keywords = data.get("video_keywords") or ["artificial intelligence", "technology"]
-
-    clips = download_pixabay_videos(keywords)
-    if not clips:
-        clips = download_pexels_videos(keywords)
+    clips = build_visual_clips(data.get("image_url", ""), keywords)
 
     print("3. Merender video final Full HD (CRF 18) dengan FFmpeg...")
-    build_final_video(clips, article_clip=art_clip)
+    build_final_video(clips)
     cleanup_temp_files()
     print("Selesai! Cek file final_output.mp4 di folder proyek.")
