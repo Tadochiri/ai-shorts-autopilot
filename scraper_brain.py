@@ -3,6 +3,7 @@ import sys
 import json
 import re
 import random
+import http.client
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -31,6 +32,10 @@ RSS_FEEDS = {
     ]
 }
 
+def clean_url(raw):
+    m = re.search(r"https?://[^\s\]\)]+", raw)
+    return m.group(0) if m else raw.strip()
+
 def load_history():
     if not os.path.exists(HISTORY_FILE):
         return set()
@@ -57,7 +62,7 @@ def get_and_increment_counter(topic):
 
 def build_shopee_affiliate_link(keyword):
     if not keyword or not keyword.strip():
-        return SHOPEE_FALLBACK_LINK
+        return clean_url(SHOPEE_FALLBACK_LINK)
     encoded_kw = urllib.parse.quote(keyword.strip())
     target_url = f"https://shopee.co.id/search?keyword={encoded_kw}"
     encoded_target = urllib.parse.quote(target_url, safe="")
@@ -68,7 +73,8 @@ def fetch_rss_articles(topic, history):
     feeds = RSS_FEEDS.get(topic, RSS_FEEDS["ai"])
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
-    for feed_url in feeds:
+    for raw_feed in feeds:
+        feed_url = clean_url(raw_feed)
         try:
             req = urllib.request.Request(feed_url, headers=headers)
             with urllib.request.urlopen(req, timeout=12) as resp:
@@ -108,10 +114,11 @@ def fetch_github_trending_repos(history):
     }
     for q in queries:
         try:
-            url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=8"
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            conn = http.client.HTTPSConnection("api.github.com", timeout=12)
+            conn.request("GET", f"/search/repositories?q={q}&sort=stars&order=desc&per_page=8", headers=headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
             for item in data.get("items", []):
                 html_url = item.get("html_url", "")
                 if not html_url or html_url in history:
@@ -181,59 +188,58 @@ def extract_json_object(raw_text):
         cleaned = cleaned[start:end + 1]
     return json.loads(cleaned)
 
+def https_post_json(hostname, path, headers, payload_dict):
+    conn = http.client.HTTPSConnection(hostname, timeout=25)
+    body = json.dumps(payload_dict).encode("utf-8")
+    conn.request("POST", path, body=body, headers=headers)
+    resp = conn.getresponse()
+    raw = resp.read().decode("utf-8", errors="ignore")
+    status = resp.status
+    conn.close()
+    if status >= 400:
+        raise RuntimeError(f"HTTP {status}: {raw[:220]}")
+    return json.loads(raw)
+
 def call_gemini_api(prompt, gemini_key):
     if not gemini_key:
         raise RuntimeError("GEMINI_API_KEY kosong.")
 
-    if gemini_key.startswith("AQ."):
-        models = ["gemini-2.5-flash", "gemini-2.0-flash"]
-        hosts = [
-            "[aiplatform.googleapis.com/v1/publishers/google/models](https://aiplatform.googleapis.com/v1/publishers/google/models)",
-            "[generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
+    encoded_key = urllib.parse.quote(gemini_key.strip(), safe="")
+    if gemini_key.strip().startswith("AQ."):
+        targets = [
+            ("aiplatform.googleapis.com", f"/v1/publishers/google/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
+            ("aiplatform.googleapis.com", f"/v1/publishers/google/models/gemini-2.0-flash:generateContent?key={encoded_key}"),
+            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
+            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash:generateContent?key={encoded_key}")
         ]
     else:
-        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"]
-        hosts = [
-            "[generativelanguage.googleapis.com/v1beta/models](https://generativelanguage.googleapis.com/v1beta/models)"
+        targets = [
+            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
+            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash:generateContent?key={encoded_key}"),
+            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash-lite:generateContent?key={encoded_key}")
         ]
 
-    payload = json.dumps({
+    payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.7, "maxOutputTokens": 900}
-    }).encode("utf-8")
+    }
 
     last_err = None
-    for host in hosts:
-        for model in models:
-            url = "https://" + host + f"/{model}:generateContent?key=" + urllib.parse.quote(gemini_key, safe="")
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=payload,
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=25) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                text = data["candidates"][0]["content"]["parts"][0]["text"]
-                return extract_json_object(text)
-            except urllib.error.HTTPError as e:
-                body = e.read().decode("utf-8", errors="ignore")[:200]
-                last_err = f"HTTP {e.code}: {body}"
-                print(f"Gemini ({model}) gagal: {last_err}")
-                if e.code in (401, 403):
-                    break
-            except Exception as e:
-                last_err = str(e)
-                print(f"Gemini ({model}) error: {last_err}")
+    for host, path in targets:
+        try:
+            data = https_post_json(host, path, {"Content-Type": "application/json"}, payload)
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            return extract_json_object(text)
+        except Exception as e:
+            last_err = str(e)
+            print(f"Gemini ({host}) gagal: {last_err}")
     raise RuntimeError(f"Gemini gagal: {last_err}")
 
 def call_groq_api(prompt, groq_key):
     if not groq_key:
         raise RuntimeError("GROQ_API_KEY kosong.")
 
-    url = "https://" + "[api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)"
-    payload = json.dumps({
+    payload = {
         "model": "llama-3.3-70b-versatile",
         "messages": [
             {"role": "system", "content": "Kamu adalah asisten pembuat skrip video pendek yang selalu membalas dalam format JSON valid."},
@@ -242,20 +248,13 @@ def call_groq_api(prompt, groq_key):
         "temperature": 0.7,
         "max_tokens": 900,
         "response_format": {"type": "json_object"}
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {groq_key.strip()}",
-            "Content-Type": "application/json",
-            "User-Agent": "Mozilla/5.0"
-        },
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    }
+    headers = {
+        "Authorization": f"Bearer {groq_key.strip()}",
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0"
+    }
+    data = https_post_json("api.groq.com", "/openai/v1/chat/completions", headers, payload)
     text = data["choices"][0]["message"]["content"]
     return extract_json_object(text)
 
@@ -281,10 +280,6 @@ def generate_script(article, topic, ep):
             result = call_groq_api(prompt, groq_key)
             print("Berhasil memakai Groq API.")
             return result
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="ignore")[:250]
-            last_error = f"Groq HTTP {e.code}: {body}"
-            print(last_error)
         except Exception as e:
             last_error = e
             print(f"Fallback Groq gagal: {e}")
