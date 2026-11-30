@@ -9,9 +9,8 @@ import edge_tts
 from dotenv import load_dotenv
 
 load_dotenv()
-PIXABAY_API_KEY = os.getenv("PIXABAY_API_KEY")
-if not PIXABAY_API_KEY:
-    raise ValueError("PIXABAY_API_KEY tidak ditemukan di file .env")
+PIXABAY_API_KEY = (os.getenv("PIXABAY_API_KEY") or "").strip()
+PEXELS_API_KEY = (os.getenv("PEXELS_API_KEY") or "").strip()
 
 VOICE = "id-ID-GadisNeural"
 
@@ -103,26 +102,92 @@ def create_ken_burns_clip(image_url, out_clip="trim_article.mp4"):
     except Exception:
         return None
 
+def safe_get_json(url, headers=None):
+    try:
+        r = requests.get(url, headers=headers or {"User-Agent": "Mozilla/5.0"}, timeout=15)
+        if r.status_code != 200:
+            print(f"API status {r.status_code}: {r.text[:120]}")
+            return None
+        return r.json()
+    except Exception as e:
+        print(f"Gagal membaca respons JSON API: {e}")
+        return None
+
 def download_pixabay_videos(keywords):
+    if not PIXABAY_API_KEY:
+        print("PIXABAY_API_KEY kosong, melewati Pixabay...")
+        return []
     video_files = []
     for idx, kw in enumerate(keywords[:4]):
         url = f"https://pixabay.com/api/videos/?key={PIXABAY_API_KEY}&q={requests.utils.quote(kw)}&orientation=vertical&per_page=3"
-        res = requests.get(url, timeout=15).json()
-        hits = res.get("hits", [])
+        data = safe_get_json(url)
+        if not data:
+            break
+        hits = data.get("hits", [])
         if not hits:
-            url_fallback = f"https://pixabay.com/api/videos/?key={PIXABAY_API_KEY}&q=technology&orientation=vertical&per_page=3"
-            hits = requests.get(url_fallback, timeout=15).json().get("hits", [])
+            url_fb = f"https://pixabay.com/api/videos/?key={PIXABAY_API_KEY}&q=technology&orientation=vertical&per_page=3"
+            fb_data = safe_get_json(url_fb)
+            hits = fb_data.get("hits", []) if fb_data else []
         if hits:
-            video_url = hits[0]["videos"]["medium"]["url"]
-            fname = f"clip_{idx}.mp4"
-            with open(fname, "wb") as f:
-                f.write(requests.get(video_url, timeout=30).content)
-            video_files.append(fname)
+            try:
+                video_url = hits[0]["videos"]["medium"]["url"]
+                fname = f"clip_pxb_{idx}.mp4"
+                vid_res = requests.get(video_url, timeout=30)
+                if vid_res.status_code == 200:
+                    with open(fname, "wb") as f:
+                        f.write(vid_res.content)
+                    video_files.append(fname)
+            except Exception as e:
+                print(f"Skip unduh klip Pixabay {idx}: {e}")
     return video_files
+
+def download_pexels_videos(keywords):
+    if not PEXELS_API_KEY:
+        print("PEXELS_API_KEY kosong, melewati Pexels...")
+        return []
+    video_files = []
+    headers = {"Authorization": PEXELS_API_KEY, "User-Agent": "Mozilla/5.0"}
+    for idx, kw in enumerate(keywords[:4]):
+        url = f"https://api.pexels.com/videos/search?query={requests.utils.quote(kw)}&orientation=portrait&per_page=3"
+        data = safe_get_json(url, headers=headers)
+        if not data:
+            break
+        videos = data.get("videos", [])
+        if not videos:
+            url_fb = "https://api.pexels.com/videos/search?query=technology&orientation=portrait&per_page=3"
+            fb_data = safe_get_json(url_fb, headers=headers)
+            videos = fb_data.get("videos", []) if fb_data else []
+        if videos:
+            try:
+                files = videos[0].get("video_files", [])
+                hd_files = [vf for vf in files if vf.get("width", 0) >= 720] or files
+                video_url = hd_files[0]["link"]
+                fname = f"clip_pxl_{idx}.mp4"
+                vid_res = requests.get(video_url, timeout=30)
+                if vid_res.status_code == 200:
+                    with open(fname, "wb") as f:
+                        f.write(vid_res.content)
+                    video_files.append(fname)
+            except Exception as e:
+                print(f"Skip unduh klip Pexels {idx}: {e}")
+    return video_files
+
+def generate_fallback_bg_clip(out_clip="clip_fallback_bg.mp4"):
+    print("Membuat background visual teknologi cadangan dengan FFmpeg...")
+    vf = (
+        "geq=r='12+18*sin(2*PI*(X/400+T/4))':g='24+30*cos(2*PI*(Y/500-T/5))':b='58+45*sin(2*PI*((X+Y)/600+T/3))',"
+        "drawgrid=w=90:h=90:t=1:c=cyan@0.12"
+    )
+    cmd = [
+        "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#0B132B:s=1080x1920:r=30:d=5",
+        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_clip
+    ]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    return [out_clip]
 
 def build_final_video(video_files, article_clip=None, audio_file="voice.mp3", sub_file="subs.srt", output_file="final_output.mp4"):
     if not video_files and not article_clip:
-        raise RuntimeError("Gagal mendapatkan visual video maupun gambar artikel.")
+        video_files = generate_fallback_bg_clip()
 
     audio_duration = get_media_duration(audio_file)
     trimmed_files = []
@@ -181,9 +246,13 @@ if __name__ == "__main__":
     print("1. Membuat voiceover wanita ceria & subtitle dinamis...")
     asyncio.run(generate_full_voice_and_subs(data["full_script"]))
 
-    print("2. Memproses gambar asli artikel (Ken Burns) & klip Pixabay...")
+    print("2. Memproses gambar asli artikel (Ken Burns) & klip video...")
     art_clip = create_ken_burns_clip(data.get("image_url", ""))
-    clips = download_pixabay_videos(data["video_keywords"])
+    keywords = data.get("video_keywords") or ["artificial intelligence", "technology"]
+
+    clips = download_pixabay_videos(keywords)
+    if not clips:
+        clips = download_pexels_videos(keywords)
 
     print("3. Merender video final dengan progress bar & FFmpeg...")
     build_final_video(clips, article_clip=art_clip)
