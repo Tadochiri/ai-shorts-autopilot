@@ -188,36 +188,54 @@ def extract_json_object(raw_text):
         cleaned = cleaned[start:end + 1]
     return json.loads(cleaned)
 
-def https_post_json(hostname, path, headers, payload_dict):
+def https_request_json(hostname, method, path, headers, payload_dict=None):
     conn = http.client.HTTPSConnection(hostname, timeout=25)
-    body = json.dumps(payload_dict).encode("utf-8")
-    conn.request("POST", path, body=body, headers=headers)
+    body = json.dumps(payload_dict).encode("utf-8") if payload_dict is not None else None
+    conn.request(method, path, body=body, headers=headers)
     resp = conn.getresponse()
     raw = resp.read().decode("utf-8", errors="ignore")
     status = resp.status
     conn.close()
     if status >= 400:
-        raise RuntimeError(f"HTTP {status}: {raw[:220]}")
+        raise RuntimeError(f"HTTP {status}: {raw[:240]}")
     return json.loads(raw)
+
+def discover_gemini_models(encoded_key):
+    default_models = [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite"
+    ]
+    try:
+        data = https_request_json(
+            "generativelanguage.googleapis.com",
+            "GET",
+            f"/v1beta/models?key={encoded_key}",
+            {"Content-Type": "application/json"}
+        )
+        discovered = []
+        for m in data.get("models", []):
+            methods = m.get("supportedGenerationMethods", [])
+            name = m.get("name", "").replace("models/", "")
+            if "generateContent" in methods and "flash" in name and "embedding" not in name:
+                discovered.append(name)
+        if discovered:
+            prioritized = [m for m in default_models if m in discovered]
+            others = [m for m in discovered if m not in prioritized]
+            return prioritized + others[:4]
+    except Exception as e:
+        print(f"Auto-discover Gemini models dilewati: {e}")
+    return default_models
 
 def call_gemini_api(prompt, gemini_key):
     if not gemini_key:
         raise RuntimeError("GEMINI_API_KEY kosong.")
 
     encoded_key = urllib.parse.quote(gemini_key.strip(), safe="")
-    if gemini_key.strip().startswith("AQ."):
-        targets = [
-            ("aiplatform.googleapis.com", f"/v1/publishers/google/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
-            ("aiplatform.googleapis.com", f"/v1/publishers/google/models/gemini-2.0-flash:generateContent?key={encoded_key}"),
-            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
-            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash:generateContent?key={encoded_key}")
-        ]
-    else:
-        targets = [
-            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.5-flash:generateContent?key={encoded_key}"),
-            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash:generateContent?key={encoded_key}"),
-            ("generativelanguage.googleapis.com", f"/v1beta/models/gemini-2.0-flash-lite:generateContent?key={encoded_key}")
-        ]
+    models = discover_gemini_models(encoded_key)
+    print(f"Model Gemini yang siap dicoba: {models}")
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -225,38 +243,67 @@ def call_gemini_api(prompt, gemini_key):
     }
 
     last_err = None
-    for host, path in targets:
+    for model in models:
+        path = f"/v1beta/models/{model}:generateContent?key={encoded_key}"
         try:
-            data = https_post_json(host, path, {"Content-Type": "application/json"}, payload)
+            data = https_request_json("generativelanguage.googleapis.com", "POST", path, {"Content-Type": "application/json"}, payload)
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             return extract_json_object(text)
         except Exception as e:
             last_err = str(e)
-            print(f"Gemini ({host}) gagal: {last_err}")
+            print(f"Gemini ({model}) gagal: {last_err}")
     raise RuntimeError(f"Gemini gagal: {last_err}")
 
-def call_groq_api(prompt, groq_key):
-    if not groq_key:
-        raise RuntimeError("GROQ_API_KEY kosong.")
-
-    payload = {
-        "model": "llama-3.3-70b-versatile",
-        "messages": [
-            {"role": "system", "content": "Kamu adalah asisten pembuat skrip video pendek yang selalu membalas dalam format JSON valid."},
-            {"role": "user", "content": prompt}
-        ],
-        "temperature": 0.7,
-        "max_tokens": 900,
-        "response_format": {"type": "json_object"}
-    }
+def discover_groq_models(groq_key):
     headers = {
         "Authorization": f"Bearer {groq_key.strip()}",
         "Content-Type": "application/json",
         "User-Agent": "Mozilla/5.0"
     }
-    data = https_post_json("api.groq.com", "/openai/v1/chat/completions", headers, payload)
-    text = data["choices"][0]["message"]["content"]
-    return extract_json_object(text)
+    try:
+        data = https_request_json("api.groq.com", "GET", "/openai/v1/models", headers)
+        models = [
+            m.get("id", "") for m in data.get("data", [])
+            if m.get("id") and not any(x in m.get("id", "") for x in ("whisper", "guard", "tts", "vision", "embed"))
+        ]
+        preferred = [m for m in models if any(k in m for k in ("llama-3.3", "llama-3.1", "llama-4", "qwen", "gpt-oss"))]
+        return preferred + [m for m in models if m not in preferred]
+    except Exception as e:
+        print(f"Auto-discover Groq models dilewati: {e}")
+    return ["llama-3.1-8b-instant", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct"]
+
+def call_groq_api(prompt, groq_key):
+    if not groq_key:
+        raise RuntimeError("GROQ_API_KEY kosong.")
+
+    headers = {
+        "Authorization": f"Bearer {groq_key.strip()}",
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0"
+    }
+    models = discover_groq_models(groq_key)
+    print(f"Model Groq yang siap dicoba: {models[:5]}")
+
+    last_err = None
+    for model in models[:5]:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "Kamu adalah asisten pembuat skrip video pendek yang selalu membalas dalam format JSON valid."},
+                {"role": "user", "content": prompt}
+            ],
+            "temperature": 0.7,
+            "max_tokens": 900,
+            "response_format": {"type": "json_object"}
+        }
+        try:
+            data = https_request_json("api.groq.com", "POST", "/openai/v1/chat/completions", headers, payload)
+            text = data["choices"][0]["message"]["content"]
+            return extract_json_object(text)
+        except Exception as e:
+            last_err = str(e)
+            print(f"Groq ({model}) gagal: {last_err}")
+    raise RuntimeError(f"Groq gagal: {last_err}")
 
 def generate_script(article, topic, ep):
     prompt = build_prompt(article, topic)
@@ -276,7 +323,7 @@ def generate_script(article, topic, ep):
 
     if groq_key:
         try:
-            print("Mencoba fallback ke Groq API (llama-3.3-70b-versatile)...")
+            print("Mencoba fallback ke Groq API...")
             result = call_groq_api(prompt, groq_key)
             print("Berhasil memakai Groq API.")
             return result
