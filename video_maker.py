@@ -89,13 +89,13 @@ def create_ken_burns_clip(image_url, out_clip="trim_article.mp4"):
             f.write(res.content)
 
         vf_zoom = (
-            "scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,"
+            "scale=2160:3840:flags=lanczos:force_original_aspect_ratio=increase,crop=2160:3840,"
             "zoompan=z='min(zoom+0.0015,1.25)':d=120:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
-            "eq=brightness=-0.06:contrast=1.08"
+            "eq=brightness=-0.04:contrast=1.08:saturation=1.1,unsharp=5:5:0.8:3:3:0.4"
         )
         cmd = [
             "ffmpeg", "-y", "-loop", "1", "-i", "article_img.jpg",
-            "-vf", vf_zoom, "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_clip
+            "-vf", vf_zoom, "-t", "4", "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out_clip
         ]
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         return out_clip
@@ -130,9 +130,10 @@ def download_pixabay_videos(keywords):
             hits = fb_data.get("hits", []) if fb_data else []
         if hits:
             try:
-                video_url = hits[0]["videos"]["medium"]["url"]
+                vids = hits[0]["videos"]
+                video_url = (vids.get("large") or vids.get("medium"))["url"]
                 fname = f"clip_pxb_{idx}.mp4"
-                vid_res = requests.get(video_url, timeout=30)
+                vid_res = requests.get(video_url, timeout=35)
                 if vid_res.status_code == 200:
                     with open(fname, "wb") as f:
                         f.write(vid_res.content)
@@ -160,10 +161,11 @@ def download_pexels_videos(keywords):
         if videos:
             try:
                 files = videos[0].get("video_files", [])
-                hd_files = [vf for vf in files if vf.get("width", 0) >= 720] or files
+                fhd_files = [vf for vf in files if vf.get("width", 0) >= 1080]
+                hd_files = fhd_files or [vf for vf in files if vf.get("width", 0) >= 720] or files
                 video_url = hd_files[0]["link"]
                 fname = f"clip_pxl_{idx}.mp4"
-                vid_res = requests.get(video_url, timeout=30)
+                vid_res = requests.get(video_url, timeout=35)
                 if vid_res.status_code == 200:
                     with open(fname, "wb") as f:
                         f.write(vid_res.content)
@@ -173,14 +175,14 @@ def download_pexels_videos(keywords):
     return video_files
 
 def generate_fallback_bg_clip(out_clip="clip_fallback_bg.mp4"):
-    print("Membuat background visual teknologi cadangan dengan FFmpeg...")
+    print("Membuat background visual teknologi HD cadangan dengan FFmpeg...")
     vf = (
         "geq=r='12+18*sin(2*PI*(X/400+T/4))':g='24+30*cos(2*PI*(Y/500-T/5))':b='58+45*sin(2*PI*((X+Y)/600+T/3))',"
         "drawgrid=w=90:h=90:t=1:c=cyan@0.12"
     )
     cmd = [
         "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=#0B132B:s=1080x1920:r=30:d=5",
-        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", out_clip
+        "-vf", vf, "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", out_clip
     ]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     return [out_clip]
@@ -201,8 +203,8 @@ def build_final_video(video_files, article_clip=None, audio_file="voice.mp3", su
         out_trim = f"trim_{idx}.mp4"
         cmd_trim = [
             "ffmpeg", "-y", "-i", vf, "-t", "3.5",
-            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=-0.06:contrast=1.08",
-            "-c:v", "libx264", "-preset", "ultrafast", "-an", out_trim
+            "-vf", "scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,eq=brightness=-0.04:contrast=1.08:saturation=1.1,unsharp=5:5:0.8:3:3:0.4",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-an", out_trim
         ]
         subprocess.run(cmd_trim, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         trimmed_files.append(out_trim)
@@ -230,7 +232,8 @@ def build_final_video(video_files, article_clip=None, audio_file="voice.mp3", su
         "-i", audio_file,
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "1:a",
-        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", output_file
+        "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-shortest", output_file
     ]
     subprocess.run(cmd_concat, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
@@ -246,7 +249,7 @@ if __name__ == "__main__":
     print("1. Membuat voiceover wanita ceria & subtitle dinamis...")
     asyncio.run(generate_full_voice_and_subs(data["full_script"]))
 
-    print("2. Memproses gambar asli artikel (Ken Burns) & klip video...")
+    print("2. Memproses gambar asli artikel (Ken Burns) & klip video HD...")
     art_clip = create_ken_burns_clip(data.get("image_url", ""))
     keywords = data.get("video_keywords") or ["artificial intelligence", "technology"]
 
@@ -254,7 +257,7 @@ if __name__ == "__main__":
     if not clips:
         clips = download_pexels_videos(keywords)
 
-    print("3. Merender video final dengan progress bar & FFmpeg...")
+    print("3. Merender video final Full HD (CRF 18) dengan FFmpeg...")
     build_final_video(clips, article_clip=art_clip)
     cleanup_temp_files()
     print("Selesai! Cek file final_output.mp4 di folder proyek.")
