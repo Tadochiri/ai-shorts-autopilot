@@ -1,15 +1,15 @@
 {
-  "topic": "tech",
-  "episode": 14,
-  "source_title": "China’s tech ambitions to stay on track despite Shanghai party chief’s ouster: analysts",
-  "source_url": "https://www.scmp.com/tech/big-tech/article/3375938/chinas-tech-ambitions-stay-track-despite-shanghai-party-chiefs-ouster-analysts",
-  "source_type": "news",
-  "image_url": "",
-  "title": "Bos AI Shanghai Dilengserkan, Ambisi Teknologi China Gagal Total?",
-  "hook": "Petinggi kunci AI China tiba tiba diinvestigasi korupsi, apakah ambisi teknologi mereka bakal runtuh?",
-  "full_script": "Petinggi Partai Komunis di Shanghai yang juga seorang technocrat AI dan semikonduktor terkenal, Chen Jining, mendadak diinvestigasi atas dugaan pelanggaran hukum. Kasus ini langsung memicu kekhawatiran global terkait masa depan investasi teknologi negara Tiongkok. Meski demikian, para analis percaya bahwa ambisi besar China dalam menguasai teknologi masa depan tidak akan bergeser sedikit pun. Proyek semikonduktor dan kecerdasan buatan dipastikan tetap berjalan sesuai rencana demi mendominasi pasar global. Bagaimana menurut kalian",
-  "script": "Petinggi Partai Komunis di Shanghai yang juga seorang technocrat AI dan semikonduktor terkenal, Chen Jining, mendadak diinvestigasi atas dugaan pelanggaran hukum. Kasus ini langsung memicu kekhawatiran global terkait masa depan investasi teknologi negara Tiongkok. Meski demikian, para analis percaya bahwa ambisi besar China dalam menguasai teknologi masa depan tidak akan bergeser sedikit pun. Proyek semikonduktor dan kecerdasan buatan dipastikan tetap berjalan sesuai rencana demi mendominasi pasar global. Bagaimana menurut kalian",
-  "description": "Investigasi mendadak bos AI Shanghai kejutkan dunia teknologi. Simak analisis lengkap apakah ambisi besar China di sektor semikonduktor dan kecerdasan buatan akan tetap berjalan.\n\nSumber Berita: China’s tech ambitions to stay on track despite Shanghai party chief’s ouster: analysts\nRekomendasi Gadget Pilihan (mini pc): https://s.shopee.co.id/an_redir?origin_link=https%3A%2F%2Fshopee.co.id%2Fsearch%3Fkeyword%3Dmini%2520pc&affiliate_id=11306282099&sub_id=shorts_auto\n\nJangan lupa Subscribe untuk update AI & Teknologi terbaru setiap hari!\n\n#AI #Teknologi #Shorts #BeritaTeknologi #Inovasi",
+  "topic": "ai",
+  "episode": 5,
+  "source_title": "GitHub Open-Source Baru: piomin/ai-software-factory (230 Stars)",
+  "source_url": "https://github.com/piomin/ai-software-factory",
+  "source_type": "github",
+  "image_url": "https://repository-images.githubusercontent.com/1463416046/4eeeeaf2-f88d-4a82-b131-450e5fd4fa58",
+  "title": "Bikin Pabrik Software AI Sendiri dengan Tool Open Source Ini",
+  "hook": "Lupakan coding manual karena sekarang kamu bisa bikin pabrik software otomatis pakai AI.",
+  "full_script": "Pernah bayangin punya pabrik software yang jalan sendiri secara otomatis. Repository GitHub bernama ai software factory baru saja rilis dan ini adalah game changer. Tool berbasis docker ini berjalan di atas kubernetes dan openshift dengan dukungan penuh teknologi vllm serta tekton untuk alur kerja yang efisien. Kamu bisa mengotomatisasi siklus pengembangan software dari awal sampai akhir tanpa ribet. Ini adalah standar baru bagi para developer yang ingin membangun ekosistem AI canggih di infrastruktur sendiri. Cek langsung repositori piomin di github sekarang juga dan mulai bangun pabrik software AI milikmu sendiri hari ini.",
+  "script": "Pernah bayangin punya pabrik software yang jalan sendiri secara otomatis. Repository GitHub bernama ai software factory baru saja rilis dan ini adalah game changer. Tool berbasis docker ini berjalan di atas kubernetes dan openshift dengan dukungan penuh teknologi vllm serta tekton untuk alur kerja yang efisien. Kamu bisa mengotomatisasi siklus pengembangan software dari awal sampai akhir tanpa ribet. Ini adalah standar baru bagi para developer yang ingin membangun ekosistem AI canggih di infrastruktur sendiri. Cek langsung repositori piomin di github sekarang juga dan mulai bangun pabrik software AI milikmu sendiri hari ini.",
+  "description": "Temukan cara membangun pabrik software AI otomatis menggunakan tool open source dari GitHub. Pelajari teknologi Kubernetes, Tekton, dan vLLM untuk optimasi pengembangan aplikasi masa depan.\n\nSumber Berita: GitHub Open-Source Baru: piomin/ai-software-factory (230 Stars)\nRekomendasi Gadget Pilihan (mini pc): https://s.shopee.co.id/an_redir?origin_link=https%3A%2F%2Fshopee.co.id%2Fsearch%3Fkeyword%3Dmini%2520pc&affiliate_id=11306282099&sub_id=shorts_auto\n\nJangan lupa Subscribe untuk update AI & Teknologi terbaru setiap hari!\n\n#AI #Teknologi #Shorts #BeritaTeknologi #Inovasi",
   "hashtags": [
     "#AI",
     "#Teknologi",
@@ -18,26 +18,26 @@
     "#Inovasi"
   ],
   "video_keywords": [
-    "china tech news",
-    "shanghai party chief",
-    "artificial intelligence china",
-    "semiconductor industry"
+    "AI Software Factory",
+    "GitHub Open Source",
+    "Kubernetes AI",
+    "vLLM deployment"
   ],
   "visual_keywords": [
-    "china tech news",
-    "shanghai party chief",
-    "artificial intelligence china",
-    "semiconductor industry"
+    "AI Software Factory",
+    "GitHub Open Source",
+    "Kubernetes AI",
+    "vLLM deployment"
   ],
   "keywords": [
-    "china tech news",
-    "shanghai party chief",
-    "artificial intelligence china",
-    "semiconductor industry"
+    "AI Software Factory",
+    "GitHub Open Source",
+    "Kubernetes AI",
+    "vLLM deployment"
   ],
   "shopee_keyword": "mini pc",
   "shopee_link": "https://s.shopee.co.id/an_redir?origin_link=https%3A%2F%2Fshopee.co.id%2Fsearch%3Fkeyword%3Dmini%2520pc&affiliate_id=11306282099&sub_id=shorts_auto",
-  "shopee_cta": "Upgrade performa ngoding dan riset teknologi kamu pakai mini pc terbaik di kolom komentar",
+  "shopee_cta": "Butuh hardware mumpuni buat running AI? Cek rekomendasi mini pc di kolom komentar sekarang.",
   "tags": [
     "ai",
     "teknologi",
